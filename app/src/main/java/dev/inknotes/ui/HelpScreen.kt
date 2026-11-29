@@ -45,6 +45,15 @@ private class Topic(val title: String, val entries: List<Pair<String, String>>)
 
 private val TOPICS = listOf(
     Topic(
+        tr("Новое в 0.95", "What's new in 0.95"),
+        listOf(
+            tr("Почерк остаётся у вас", "Your handwriting stays with you") to tr("«Мой почерк», образцы символов и поправки формул идут только в резервную копию, а не в файл тетрадей, которым делятся. Из резервной копии они берутся только после того, как импорт подтверждён.", "“My handwriting”, symbol samples and formula corrections go only into the backup, not into a notebooks file you share. From a backup they are taken only once the import is confirmed."),
+            tr("Синхронизация с WebDAV", "WebDAV sync") to tr("Если папку InkNotes на сервере удалили, тетради на планшете больше не уходят в корзину: они выгружаются в новую папку.", "If the InkNotes folder on the server was deleted, the notebooks on the tablet no longer go to the trash: they go up to a new folder."),
+            tr("Без зависаний", "No hangs") to tr("Много незакрытых скобок в формуле не вешает распознавание. Испорченная картинка графика или очень далёкие оси не зависают. Описание графика читается без загрузки всей картинки.", "Many unclosed brackets in a formula no longer hang recognition. A damaged graph picture or far-away axes no longer hang. A graph's description is read without loading the whole picture."),
+            tr("Карточки и пароли", "Cards and passwords") to tr("Карточка, которую долго отвечали верно, не начинается заново. Пароль WebDAV, сохранённый без защищённого хранилища, читается правильно.", "A card answered right for a long time no longer starts over. A WebDAV password saved without the secure store is read correctly."),
+        ),
+    ),
+    Topic(
         tr("Новое в 0.94", "What's new in 0.94"),
         listOf(
             tr("Круг и овал", "Circle and ellipse") to tr("Круг и овал из фигуры двигаются и меняют размер целиком: на них больше нет точек-ручек по краю, а копия, положенная рядом, не прилипает к оригиналу. Новый круг записывается меньшим числом точек.", "A circle or ellipse made from a shape moves and resizes as a whole: no more handle points along its edge, and a copy laid next to it no longer sticks to the original. A new circle is stored with fewer points."),

@@ -73,7 +73,9 @@ class DriveSync(
         // what was synced with it is forgotten instead, and the notebooks go up to a new folder.
         var folderLost = false
         val folder = state.folder?.takeIf { api.exists(it) } ?: api.folder().also { found ->
-            if (state.folder != null && state.folder != found) {
+            // On WebDAV a folder made again has the same URL as the one deleted: lost is that the
+            // old one is gone, not that the new one is elsewhere.
+            if (state.folder != null) {
                 folderLost = true
                 state.notebooks.clear()
             }
