@@ -45,6 +45,8 @@ fun ExportDialog(
     onSave: (ExportFormat, ExportPages) -> Unit,
     onPrint: (ExportPages) -> Unit,
     onRemember: (ExportFormat, String) -> Unit,
+    darkSheet: Boolean,
+    onDarkSheet: (Boolean) -> Unit,
 ) {
     var format by remember { mutableStateOf(initialFormat) }
     var which by remember { mutableStateOf(if (pageCount <= 1 && initialPages == "range") "all" else initialPages) }
@@ -80,6 +82,18 @@ fun ExportDialog(
                     FilterChip(selected = format == ExportFormat.PDF, onClick = { format = ExportFormat.PDF }, label = { Text("PDF") })
                     FilterChip(selected = format == ExportFormat.PNG, onClick = { format = ExportFormat.PNG }, label = { Text(tr("PNG, картинки", "PNG, pictures")) })
                     FilterChip(selected = format == ExportFormat.MD, onClick = { format = ExportFormat.MD }, label = { Text(tr("Markdown (Obsidian)", "Markdown (Obsidian)")) })
+                }
+                if (format != ExportFormat.MD) {
+                    Text(tr("Лист", "Sheet"), style = MaterialTheme.typography.labelLarge)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(selected = !darkSheet, onClick = { onDarkSheet(false) }, label = { Text(tr("Светлый", "Light")) })
+                        FilterChip(selected = darkSheet, onClick = { onDarkSheet(true) }, label = { Text(tr("Тёмный", "Dark")) })
+                    }
+                    Text(
+                        tr("Базовые цвета ручек встают на свои места в палитре этого листа (белая ручка тёмного листа — чёрная на светлом), добавленные цвета не меняются. Печать — всегда на светлом.", "The starting pen colours take their places in this sheet's palette (the dark sheet's white pen is black on a light one); colours you added stay as they are. Printing is always on a light sheet."),
+                        fontSize = 13.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
                 Text(tr("Страницы", "Pages"), style = MaterialTheme.typography.labelLarge)
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

@@ -76,7 +76,7 @@ class HandwritingIndex(
     var version by mutableIntStateOf(0)
         private set
 
-    private val exec = Executors.newSingleThreadExecutor { r -> Thread(r, "handwriting") }
+    private val exec = Executors.newSingleThreadExecutor { r -> dev.inknotes.data.backgroundThread("handwriting", r) }
     private val main = Handler(Looper.getMainLooper())
     /** Handwriting is read in the handwriting language of the settings (by default the interface's). */
     private val model = DigitalInkRecognitionModel.builder(
@@ -185,7 +185,8 @@ class HandwritingIndex(
             submit { indexPage(nb.id, pageId, content) }
         }
         scheduled[key] = task
-        main.postDelayed(task, SETTLE_MS)
+        // Right after the start or the opening of a notebook, later still: the pen first.
+        main.postDelayed(task, maxOf(SETTLE_MS, quietUntil - android.os.SystemClock.uptimeMillis()))
     }
 
     /** Brings the text of every page in the library up to date (changed pages only). */

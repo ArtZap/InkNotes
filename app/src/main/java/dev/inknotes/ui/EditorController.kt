@@ -444,6 +444,7 @@ class EditorController(
     private val mathKnobs = HashMap<String, List<dev.inknotes.math.Knob>>()
     private val mathRevision = HashMap<String, Int>()
     private val mathRunnable = Runnable { requestMath() }
+    private var mathQuietUntil = 0L
 
     // One history for the whole notebook: which page to undo/redo next.
     /** History steps: the pages each step changed (more than one when a selection moved between pages). */
@@ -458,7 +459,7 @@ class EditorController(
     private val pdfBitmaps = HashMap<String, Bitmap>()
     private val pdfPending = HashSet<String>()
 
-    private val thumbExec = dev.inknotes.data.idleExecutor("thumbnails")
+    private val thumbExec = dev.inknotes.data.idleExecutor("thumbnails", background = true)
     private val loader = dev.inknotes.data.idleExecutor("page-load")
     private val loading = HashSet<String>()
 
@@ -492,6 +493,11 @@ class EditorController(
 
     fun attach(v: PageEditorView) {
         view = v
+        // Just opened: the pen first, then reading the formulas and indexing (they took the
+        // cores in the first seconds, and writing stuttered).
+        val now = android.os.SystemClock.uptimeMillis()
+        mathQuietUntil = now + OPEN_QUIET_MS
+        handwriting.quietUntil = maxOf(handwriting.quietUntil, now + OPEN_QUIET_MS)
         toolbar = dev.inknotes.data.ToolbarLayout.decode(prefs.toolbarLayout)
         toolbarIntro = !prefs.toolbarIntroShown
         dev.inknotes.data.Layers.active = notebook.activeLayer
@@ -1686,7 +1692,7 @@ class EditorController(
             ) {
                 Thread({
                     val result = runCatching {
-                        java.io.FileOutputStream(destination.fileDescriptor).use { out -> PdfExporter.export(repo, nb, out, pages, exportDark) { _, _ -> } }
+                        java.io.FileOutputStream(destination.fileDescriptor).use { out -> PdfExporter.export(repo, nb, out, pages, dark = false) { _, _ -> } }
                     }
                     handler.post {
                         when {
@@ -2847,7 +2853,7 @@ class EditorController(
     var cardStates by mutableStateOf<Map<String, dev.inknotes.data.Cards.State>>(emptyMap())
         private set
     private val cardPages = HashMap<String, PageContent>()
-    private val cardExec = dev.inknotes.data.idleExecutor("cards")
+    private val cardExec = dev.inknotes.data.idleExecutor("cards", background = true)
     private val cardRenderer by lazy { PageRenderer() }
 
     /** Collects the cards of all pages (in the background) and opens the review. */
@@ -3025,8 +3031,12 @@ class EditorController(
         handler.postDelayed(saveRunnable, WRITE_RETRY_MS)
     }
 
-    /** Exported as it is seen: on the dark paper from the dark theme (its ink is light). */
-    private val exportDark: Boolean get() = dark
+    /**
+     * The sheet the export goes on, chosen in the export window (the theme in use to begin
+     * with). The starting colours of the other paper take their place on it ([dev.inknotes.data.BasePalette]).
+     * Printing is always on a light sheet.
+     */
+    var exportDark by mutableStateOf(false)
 
     /** Title, cover, folder and favourite as the library set them while this tab was open. */
     fun adoptLibraryEdits() {
@@ -3204,6 +3214,13 @@ class EditorController(
     /** Recomputes the answers of the pages around the current one whose ink changed. */
     private fun requestMath() {
         if (math.state != MathNotes.State.Ready) return
+        // Not while the pen writes, nor right after opening: tried again a little later.
+        val wait = mathQuietUntil - android.os.SystemClock.uptimeMillis()
+        if (wait > 0 || view?.busy == true) {
+            handler.removeCallbacks(mathRunnable)
+            handler.postDelayed(mathRunnable, if (wait > 0) wait else MATH_RETRY_MS)
+            return
+        }
         val ids = notebook.pageIds
         for (i in pageIndex - 1..pageIndex + 1) {
             val id = ids.getOrNull(i) ?: continue
@@ -3406,6 +3423,9 @@ class EditorController(
         private const val LISTEN_LEAD_MS = 2000L
         private const val SPEECH_LEAD_MS = 300L
         private const val WRITE_RETRY_MS = 10_000L
+        /** After opening a notebook: the pen alone, no recognition yet. */
+        private const val OPEN_QUIET_MS = 2_500L
+        private const val MATH_RETRY_MS = 600L
 
         /** Height of typed letters, page units (about 4 mm on A4). */
         private const val TEXT_SIZE = 20f
@@ -3424,17 +3444,15 @@ class EditorController(
         /** A graph's picture in the notebook: this many pixels wide. */
         const val GRAPH_PICTURE_PX = 1200
 
-        val PEN_COLORS = listOf(0xFF1A1A1A, 0xFF1E5BD8, 0xFFD32F2F, 0xFF2E7D32).map { it.toInt() }
+        val PEN_COLORS = dev.inknotes.data.BasePalette.PEN_LIGHT
 
         /** The starting palette of dark paper: the same four, light enough to read on it. */
-        val PEN_COLORS_DARK = listOf(0xFFF5F5F5, 0xFF64B5F6, 0xFFEF5350, 0xFF81C784).map { it.toInt() }
+        val PEN_COLORS_DARK = dev.inknotes.data.BasePalette.PEN_DARK
 
         fun penColors(dark: Boolean) = if (dark) PEN_COLORS_DARK else PEN_COLORS
         val HIGHLIGHTER_COLORS = listOf(0x80FFEB3B, 0x8076FF03, 0x80FF80AB, 0x8040C4FF).map { it.toInt() }
-        val FILL_COLORS = listOf(0xFF1A1A1A, 0xFF1E5BD8, 0xFFD32F2F, 0xFF2E7D32, 0xFFF9A825, 0xFF7B1FA2)
-            .map { it.toInt() }
-        val FILL_COLORS_DARK = listOf(0xFFF5F5F5, 0xFF64B5F6, 0xFFEF5350, 0xFF81C784, 0xFFFFD54F, 0xFFBA68C8)
-            .map { it.toInt() }
+        val FILL_COLORS = dev.inknotes.data.BasePalette.FILL_LIGHT
+        val FILL_COLORS_DARK = dev.inknotes.data.BasePalette.FILL_DARK
 
         fun fillColors(dark: Boolean) = if (dark) FILL_COLORS_DARK else FILL_COLORS
         /** Slider range of a tool's size and its default. */

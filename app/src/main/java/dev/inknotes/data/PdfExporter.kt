@@ -129,6 +129,26 @@ object PdfExporter {
      * Page [index] drawn on [canvas] at [scale] output units per page unit. False if its
      * writing could not be read or its PDF page could not be drawn (it is drawn without them).
      */
+    /**
+     * The starting colours of the other paper take their place on this one ([BasePalette]):
+     * a white pen of the dark paper comes out black on a light sheet. Others stay as they are.
+     */
+    private fun forPaper(c: PageContent, dark: Boolean): PageContent {
+        fun color(v: Int) = BasePalette.forPaper(v, dark)
+        val strokes = c.strokes.map { s ->
+            val was = s.stroke.brush.colorIntArgb
+            val now = color(was)
+            if (now == was) s else s.with(s.stroke.copy(s.stroke.brush.copyWithColorIntArgb(colorIntArgb = now)))
+        }
+        val fills = c.fills.map { f -> color(f.color).let { if (it == f.color) f else f.copy(color = it) } }
+        val images = c.images.map { img ->
+            val t = img.text ?: return@map img
+            val now = color(t.color)
+            if (now == t.color) img else PageImage(img.file, img.x, img.y, img.w, img.h, img.rotation, t.copy(color = now), img.layer)
+        }
+        return PageContent(strokes, fills, images)
+    }
+
     private fun drawPage(
         repo: NotebookRepository,
         nb: Notebook,
@@ -144,7 +164,7 @@ object PdfExporter {
         val ref = nb.pdfPages[pageId]
         // Hidden layers stay out, as they are off the screen.
         val read = repo.readPage(nb, pageId)
-        val content = Layers.visible(read ?: PageContent.EMPTY, nb.hiddenLayers())
+        val content = forPaper(Layers.visible(read ?: PageContent.EMPTY, nb.hiddenLayers()), renderer.dark)
         val toPage = Matrix().apply { setScale(scale, scale) }
         canvas.save()
         canvas.concat(toPage)

@@ -84,7 +84,11 @@ internal class PageCache(private val invalidate: () -> Unit) {
     private val entries = IdentityHashMap<PageDocument, Entry>()
     // One worker, which ends when idle: nothing to shut down when the editor goes away.
     private val exec = ThreadPoolExecutor(0, 1, 20, TimeUnit.SECONDS, LinkedBlockingQueue()) { r ->
-        Thread(r, "page-cache").apply { priority = Thread.NORM_PRIORITY - 1 }
+        // A little below the pen and the screen (Android hears the nice value, not Java's priority).
+        Thread({
+            runCatching { android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_DEFAULT + 4 * android.os.Process.THREAD_PRIORITY_LESS_FAVORABLE) }
+            r.run()
+        }, "page-cache")
     }
     private val main = Handler(Looper.getMainLooper())
     private val patcher = PageRenderer()
