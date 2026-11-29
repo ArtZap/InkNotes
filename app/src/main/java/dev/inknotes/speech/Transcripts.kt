@@ -142,6 +142,15 @@ object Transcripts {
         return out
     }
 
+    /**
+     * Where [atMs] of a recording was written down: of the marks (page, moment of writing),
+     * the last one made at or before it, else the first after it; null without marks.
+     */
+    fun <P> pageAt(atMs: Long, marks: List<Pair<P, Long>>): P? {
+        if (marks.isEmpty()) return null
+        return marks.filter { it.second <= atMs }.maxByOrNull { it.second }?.first ?: marks.minByOrNull { it.second }?.first
+    }
+
     const val PAUSE_MS = 900L
     const val MAX_WORDS = 16
     const val MAX_PHRASE_MS = 10_000L

@@ -208,7 +208,7 @@ fun LibraryScreen(
         }
     }
 
-    LaunchedEffect(query, handwriting.version) {
+    LaunchedEffect(query, handwriting.version, dev.inknotes.speech.Speech.version) {
         delay(250)
         handwriting.search(query) { hits = it }
     }
@@ -609,7 +609,12 @@ fun SearchResults(hits: List<SearchHit>, emptyText: String, showNotebook: Boolea
                     Spacer(Modifier.width(12.dp))
                 }
                 Column(Modifier.weight(1f)) {
-                    val where = if (hit.line == null) tr("название тетради", "notebook title") else tr("стр. ${hit.pageIndex + 1}", "p. ${hit.pageIndex + 1}")
+                    val said = hit.speech
+                    val where = when {
+                        said != null -> tr("сказано в ${clock(said.atMs)} · стр. ${hit.pageIndex + 1}", "said at ${clock(said.atMs)} · p. ${hit.pageIndex + 1}")
+                        hit.line == null -> tr("название тетради", "notebook title")
+                        else -> tr("стр. ${hit.pageIndex + 1}", "p. ${hit.pageIndex + 1}")
+                    }
                     Text(
                         if (showNotebook) "${hit.notebook.title} · $where" else where,
                         fontSize = 13.sp,
@@ -617,7 +622,12 @@ fun SearchResults(hits: List<SearchHit>, emptyText: String, showNotebook: Boolea
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Text(hit.line?.text ?: hit.notebook.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        said?.let { "🔊 ${it.text}" } ?: hit.line?.text ?: hit.notebook.title,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        fontStyle = if (said != null) androidx.compose.ui.text.font.FontStyle.Italic else null,
+                    )
                 }
             }
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
