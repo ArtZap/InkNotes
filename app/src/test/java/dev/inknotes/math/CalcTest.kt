@@ -17,6 +17,38 @@ class CalcTest {
         assertEquals("x = 1,5", solve(Env(), "\\frac{1}{x-1}" to "2"))
     }
 
+    private fun fails(s: String) = assertTrue(s, runCatching { eval(s) }.isFailure)
+
+    @Test
+    fun sumsAndProducts() {
+        assertEquals("385", eval("\\sum_{k=1}^{10}k^{2}"))
+        assertEquals("120", eval("\\prod_{k=1}^{5}k"))
+        assertEquals("13", eval("2\\sum_{k=1}^{3}k+1"))
+        assertEquals("1,64493", eval("\\sum_{k=1}^{\\infty}\\frac{1}{k^{2}}"))
+        assertEquals("2", eval("\\sum_{k=0}^{∞}\\frac{1}{2^{k}}"))
+        assertEquals("0,693147", eval("\\sum_{k=1}^{∞}\\frac{(-1)^{k+1}}{k}"))
+        // Diverges: no number rather than a wrong one.
+        fails("\\sum_{k=1}^{∞}\\frac{1}{k}")
+        fails("\\sum_{k=1}^{n}k")
+    }
+
+    @Test
+    fun limits() {
+        assertEquals("1", eval("\\lim_{x\\to 0}\\frac{sin(x)}{x}"))
+        assertEquals("0,5", eval("\\lim_{x\\to 0}\\frac{1-cos(x)}{x^{2}}"))
+        assertEquals("2,71828", eval("\\lim_{x\\to ∞}(1+\\frac{1}{x})^{x}"))
+        assertEquals("4", eval("\\lim_{x\\to 2}\\frac{x^{2}-4}{x-2}"))
+        assertEquals("2", eval("\\lim_{n\\to ∞}\\frac{2n+1}{n}"))
+        assertEquals("0", eval("\\lim_{x\\to ∞}\\frac{ln(x)}{x}"))
+        assertEquals("∞", eval("\\lim_{x\\to 0^{+}}\\frac{1}{x}"))
+        assertEquals("∞", eval("\\lim_{x\\to 0}\\frac{1}{x^{2}}"))
+        assertEquals("−∞", eval("\\lim_{x\\to 1^{-}}\\frac{1}{x-1}"))
+        // The two sides differ, or it never settles: no answer.
+        fails("\\lim_{x\\to 0}\\frac{1}{x}")
+        fails("\\lim_{x\\to 0}\\frac{|x|}{x}")
+        fails("\\lim_{x\\to 0}sin(\\frac{1}{x})")
+    }
+
     @Test
     fun aRaisedNumberAfterSinIsNoAngle() {
         // sin^{10} with nothing after: an unfinished sin¹⁰…, not sin of 10 radians.

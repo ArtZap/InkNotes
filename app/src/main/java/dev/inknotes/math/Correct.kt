@@ -252,7 +252,7 @@ object Correct {
 
     private val COMPUTED = setOf(
         "frac", "sqrt", "int", "det", "mat", "dd", "pi", "cdot", "times", "div", "left", "right", "sin", "cos", "tan", "cot", "ln", "lg", "log", "exp",
-        "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "max", "min", "infty", "circ",
+        "arcsin", "arccos", "arctan", "sinh", "cosh", "tanh", "max", "min", "infty", "circ", "sum", "prod", "lim", "to",
     )
 
     /** Solves a system written [equations] (left and right text of each), as the page does. */

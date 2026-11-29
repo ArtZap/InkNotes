@@ -10,6 +10,7 @@ import dev.inknotes.math.Expr.Mat
 import dev.inknotes.math.Expr.Mul
 import dev.inknotes.math.Expr.Num
 import dev.inknotes.math.Expr.Pow
+import dev.inknotes.math.Expr.Series
 import dev.inknotes.math.Expr.Sym
 import kotlin.math.abs
 import kotlin.math.round
@@ -36,6 +37,11 @@ object Algebra {
                 e.hi?.let { freeVars(it, out) }
             }
             is Deriv -> freeVars(e.body, out)
+            is Series -> {
+                out += freeVars(e.body).filter { it != e.v }
+                freeVars(e.from, out)
+                e.to?.let { freeVars(it, out) }
+            }
         }
         return out
     }
@@ -55,6 +61,7 @@ object Algebra {
                 is Mat -> x.rows.forEach { r -> r.forEach(::walk) }
                 is Integral -> { walk(x.body); x.lo?.let(::walk); x.hi?.let(::walk) }
                 is Deriv -> walk(x.body)
+                is Series -> { walk(x.body); walk(x.from); x.to?.let(::walk) }
             }
         }
         walk(e)
@@ -70,6 +77,7 @@ object Algebra {
         is Apply -> e.args.any(::containsIntegral)
         is Mat -> e.rows.any { r -> r.any(::containsIntegral) }
         is Deriv -> containsIntegral(e.body)
+        is Series -> containsIntegral(e.body)
         else -> false
     }
 
@@ -84,6 +92,7 @@ object Algebra {
         is Mat -> e.rows.any { r -> r.any { has(it, v) } }
         is Integral -> (e.v != v && has(e.body, v)) || e.lo?.let { has(it, v) } == true || e.hi?.let { has(it, v) } == true
         is Deriv -> has(e.body, v)
+        is Series -> (e.v != v && has(e.body, v)) || has(e.from, v) || e.to?.let { has(it, v) } == true
     }
 
     fun substitute(e: Expr, v: String, value: Expr): Expr = when (e) {
@@ -100,6 +109,7 @@ object Algebra {
             e.lo?.let { substitute(it, v, value) }, e.hi?.let { substitute(it, v, value) },
         )
         is Deriv -> Deriv(substitute(e.body, v, value), e.v, e.order)
+        is Series -> Series(e.op, if (e.v == v) e.body else substitute(e.body, v, value), e.v, substitute(e.from, v, value), e.to?.let { substitute(it, v, value) }, e.side)
     }
 
     // ------------------------------------------------------------ simplify
@@ -112,6 +122,7 @@ object Algebra {
         is Fn -> fn(e.name, e.args.map(::simplify))
         is Mat -> Mat(e.rows.map { r -> r.map(::simplify) })
         is Integral -> Integral(simplify(e.body), e.v, e.lo?.let(::simplify), e.hi?.let(::simplify))
+        is Series -> Series(e.op, simplify(e.body), e.v, simplify(e.from), e.to?.let(::simplify), e.side)
     }
 
     private fun isNum(e: Expr, v: Double) = e is Num && e.v == v
@@ -289,7 +300,7 @@ object Algebra {
             }
         }
         is Mat -> Mat(e.rows.map { r -> r.map { d(it, v) } })
-        is Integral, is Apply, is Deriv -> throw MathError(tr("производная", "derivative"))
+        is Integral, is Apply, is Deriv, is Series -> throw MathError(tr("производная", "derivative"))
     }
 
     /** f'(u) for a function f(u). */

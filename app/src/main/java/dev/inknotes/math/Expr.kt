@@ -30,6 +30,12 @@ sealed class Expr {
     /** Integral of [body] over [v]; indefinite when the limits are null. */
     data class Integral(val body: Expr, val v: String, val lo: Expr?, val hi: Expr?) : Expr()
 
+    /**
+     * A sum (`sum`) or product (`prod`) of [body] over [v] from [from] to [to], or the limit
+     * (`lim`) of [body] as [v] tends to [from] ([to] null; [side] +1 from above, −1 from below).
+     */
+    data class Series(val op: String, val body: Expr, val v: String, val from: Expr, val to: Expr?, val side: Int = 0) : Expr()
+
     /** Derivative of [body]; [v] is null for a prime `(...)'`, where the variable is guessed. */
     data class Deriv(val body: Expr, val v: String?, val order: Int) : Expr()
 
@@ -158,6 +164,9 @@ class Parser private constructor(private val toks: List<Tok>) {
                     c == '∞' -> { out += Tok.Id("inf"); i++ }
                     c == '√' -> { out += Tok.Cmd("sqrt"); i++ }
                     c == '∫' -> { out += Tok.Cmd("int"); i++ }
+                    c == '∑' -> { out += Tok.Cmd("sum"); i++ }
+                    c == '∏' -> { out += Tok.Cmd("prod"); i++ }
+                    c == '→' -> { out += Tok.Cmd("to"); i++ }
                     else -> {
                         val op = when (c) {
                             '×', '·', '•', '∙', '*', '⋅' -> "*"
@@ -166,7 +175,7 @@ class Parser private constructor(private val toks: List<Tok>) {
                             '′', '\'', '’', '`' -> "'"
                             '"', '″', '”' -> "\""
                             '°', 'º', '˚' -> "°"
-                            '+', '^', '(', ')', '[', ']', '{', '}', '|', '!', ',', ';', '_', '&', '%', '°' -> c.toString()
+                            '+', '^', '(', ')', '[', ']', '{', '}', '|', '!', ',', ';', '_', '&', '%', '°', '=' -> c.toString()
                             else -> throw MathError(tr("символ «$c»", "symbol “$c”"))
                         }
                         out += Tok.Op(op)
@@ -412,6 +421,9 @@ class Parser private constructor(private val toks: List<Tok>) {
         "det" -> Expr.Fn("det", listOf(group()))
         "mat" -> matrix()
         "int" -> integral()
+        "sum", "prod" -> series(name)
+        "lim" -> limitOf()
+        "infty" -> Expr.Num(Double.POSITIVE_INFINITY)
         else -> throw MathError("\\$name")
     }
 
@@ -485,6 +497,60 @@ class Parser private constructor(private val toks: List<Tok>) {
     }
 
     private fun limit(): Expr = if (isOp("-")) { pos++; Expr.neg(group()) } else group()
+
+    /** `\sum_{k=1}^{n} body` (or `\prod`): the body is one term, as written after the sign. */
+    private fun series(op: String): Expr {
+        val name = if (op == "sum") tr("сумма", "sum") else tr("произведение", "product")
+        if (!isOp("_")) throw MathError(tr("$name без нижнего предела", "$name without the lower limit"))
+        pos++
+        expect("{")
+        val v = (peek() as? Tok.Id)?.name?.takeIf { it.length == 1 } ?: throw MathError(tr("$name: нет переменной", "$name: no variable"))
+        pos++
+        expect("=")
+        val from = expr()
+        expect("}")
+        if (!isOp("^")) throw MathError(tr("$name без верхнего предела", "$name without the upper limit"))
+        pos++
+        val to = limit()
+        return Expr.Series(op, term(), v, from, to)
+    }
+
+    /** `\lim_{x\to a} body`, `a^{+}` or `a^{-}` from one side. */
+    private fun limitOf(): Expr {
+        if (!isOp("_")) throw MathError(tr("предел: куда стремится?", "limit: tending to what?"))
+        pos++
+        expect("{")
+        val v = (peek() as? Tok.Id)?.name?.takeIf { it.length == 1 } ?: throw MathError(tr("предел: нет переменной", "limit: no variable"))
+        pos++
+        if ((peek() as? Tok.Cmd)?.name != "to") throw MathError(tr("предел: нет «→»", "limit: no “→”"))
+        pos++
+        // Up to the closing brace; a raised + or − at its end is the side.
+        var depth = 0
+        var end = pos
+        while (end < toks.size) {
+            val t = toks[end]
+            if (t is Tok.Op && t.s == "{") depth++
+            if (t is Tok.Op && t.s == "}") { if (depth == 0) break; depth-- }
+            end++
+        }
+        if (end >= toks.size) throw MathError(tr("предел: нет «}»", "limit: no “}”"))
+        var inner = toks.subList(pos, end)
+        var side = 0
+        val n = inner.size
+        fun op(k: Int, s: String) = (inner.getOrNull(k) as? Tok.Op)?.s == s
+        if (n >= 4 && op(n - 4, "^") && op(n - 3, "{") && (op(n - 2, "+") || op(n - 2, "-")) && op(n - 1, "}")) {
+            side = if (op(n - 2, "+")) 1 else -1
+            inner = inner.subList(0, n - 4)
+        } else if (n >= 2 && op(n - 2, "^") && (op(n - 1, "+") || op(n - 1, "-"))) {
+            side = if (op(n - 1, "+")) 1 else -1
+            inner = inner.subList(0, n - 2)
+        }
+        val sub = Parser(inner)
+        val to = sub.expr()
+        if (sub.pos != sub.toks.size) throw MathError(tr("предел: куда стремится?", "limit: tending to what?"))
+        pos = end + 1
+        return Expr.Series("lim", term(), v, to, null, side)
+    }
 
     private fun identifier(name: String): Expr {
         if (name.startsWith(Units.PREFIX)) return Expr.Sym(name)

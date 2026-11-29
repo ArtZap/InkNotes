@@ -62,7 +62,129 @@ object Numeric {
             val inner = HashMap(vars)
             Scalar(integrate({ t -> inner[e.v] = t; scalar(e.body, inner) }, lo, hi))
         }
+        is Expr.Series -> Scalar(series(e, vars))
         is Expr.Apply, is Expr.Deriv -> throw MathError(tr("не вычисляется", "cannot be computed"))
+    }
+
+    /** A sum, a product or a limit ([Expr.Series]), in numbers. */
+    private fun series(e: Expr.Series, vars: Map<String, Double>): Double {
+        val inner = HashMap(vars)
+        val f = { t: Double ->
+            inner[e.v] = t
+            scalar(e.body, inner)
+        }
+        val from = scalar(e.from, vars)
+        return if (e.op == "lim") limit(f, from, e.side) else sumOf(e.op == "prod", f, from, scalar(e.to ?: throw MathError(tr("нет верхнего предела", "no upper limit")), vars))
+    }
+
+    /**
+     * Σ or Π of f(k), k from [a] to [b] (integers). An infinite sum: partial sums of N, 2N and
+     * 4N terms, each pair extrapolated for a tail ~C/N; the two must agree, else the series
+     * diverges or converges too slowly to say.
+     */
+    private fun sumOf(product: Boolean, f: (Double) -> Double, a: Double, b: Double): Double {
+        val what = if (product) tr("произведения", "of a product") else tr("суммы", "of a sum")
+        if (!a.isFinite() || a != round(a) || (b.isFinite() && b != round(b)) || b == Double.NEGATIVE_INFINITY) throw MathError(tr("пределы $what — целые числа", "the limits $what are whole numbers"))
+        if (b < a) return if (product) 1.0 else 0.0
+        if (b.isFinite()) {
+            if (b - a + 1 > MAX_TERMS) throw MathError(tr("слишком много множителей или слагаемых", "too many terms"))
+            var s = if (product) 1.0 else 0.0
+            var c = 0.0
+            var k = a
+            while (k <= b) {
+                val v = f(k)
+                if (product) {
+                    s *= v
+                } else {
+                    // Kahan: a long sum keeps its last digits.
+                    val y = v - c
+                    val t = s + y
+                    c = (t - s) - y
+                    s = t
+                }
+                k += 1.0
+            }
+            if (s.isNaN()) throw MathError(tr("не определено", "undefined"))
+            return s
+        }
+        if (product) throw MathError(tr("бесконечное произведение не умею считать", "an infinite product cannot be computed"))
+        val marks = intArrayOf(SERIES_TERMS, 2 * SERIES_TERMS, 4 * SERIES_TERMS)
+        val partial = DoubleArray(marks.size)
+        var s = 0.0
+        var c = 0.0
+        var k = a
+        var count = 0
+        var next = 0
+        while (next < marks.size) {
+            val y = f(k) - c
+            val t = s + y
+            c = (t - s) - y
+            s = t
+            if (!s.isFinite()) throw MathError(tr("ряд расходится", "the series diverges"))
+            k += 1.0
+            if (++count == marks[next]) partial[next++] = s
+        }
+        val e1 = 2 * partial[1] - partial[0]
+        val e2 = 2 * partial[2] - partial[1]
+        if (abs(e2 - e1) > SERIES_AGREE * max(1.0, abs(e2))) throw MathError(tr("ряд расходится или сходится слишком медленно", "the series diverges or converges too slowly"))
+        return snap(e2)
+    }
+
+    /**
+     * lim f(t) as t → [a] (from above for [side] +1, below for −1, both for 0): f near [a] at
+     * steps 10⁻¹…10⁻⁶ (or out to 10⁸ for ±∞), extrapolated; ±∞ when it grows without bound.
+     * No answer (an error) when it does not settle or the two sides differ.
+     */
+    private fun limit(f: (Double) -> Double, a: Double, side: Int): Double {
+        fun at(t: Double): Double? = runCatching { f(t) }.getOrNull()?.takeIf { !it.isNaN() }
+        fun approach(dir: Int): Double? {
+            val steps = if (a.isInfinite()) 1..9 else 1..8
+            // Nearer and nearer, while the numbers last (1/x² overflows near 0).
+            val v = ArrayList<Double>()
+            for (k in steps) {
+                val t = if (a.isInfinite()) Math.copySign(Math.pow(10.0, k.toDouble()), a) else a + dir * Math.pow(10.0, -k.toDouble()) * max(1.0, abs(a))
+                v += at(t) ?: break
+                if (v.last().isInfinite()) return v.last()
+            }
+            if (v.size < 4) return null
+            // Growing without bound: one sign, at least threefold a step, already large.
+            val last = v.takeLast(4)
+            val grows = abs(last[3]) > 1e4 && abs(last[3]) > 3 * abs(last[2]) && abs(last[2]) > 3 * abs(last[1]) && (last.all { it > 0 } || last.all { it < 0 })
+            if (grows) return Math.copySign(Double.POSITIVE_INFINITY, last[3])
+            // Steps a tenth apart: an error ~step goes with (10·v(h/10) − v(h)) / 9. The two
+            // estimates that agree best are taken: too near, rounding spoils the numbers.
+            val r = (0 until v.size - 1).map { (10 * v[it + 1] - v[it]) / 9 }
+            var best = -1
+            var bestDiff = Double.POSITIVE_INFINITY
+            for (k in 0 until r.size - 1) {
+                val d = abs(r[k + 1] - r[k])
+                if (d < bestDiff) {
+                    bestDiff = d
+                    best = k + 1
+                }
+            }
+            if (best < 0 || bestDiff > LIMIT_AGREE * max(1.0, abs(r[best]))) return null
+            return r[best].let { if (abs(it) < LIMIT_AGREE) 0.0 else it }
+        }
+        val sides = when {
+            a.isInfinite() -> listOf(approach(1))
+            side != 0 -> listOf(approach(side))
+            else -> listOf(approach(1), approach(-1))
+        }
+        if (sides.any { it == null }) throw MathError(tr("предел не найден", "no limit found"))
+        val v = sides.map { it!! }
+        if (v.size == 2) {
+            val (r, l) = v
+            val same = if (r.isInfinite() || l.isInfinite()) r == l else abs(r - l) <= SIDES_AGREE * max(1.0, abs(r))
+            if (!same) throw MathError(tr("слева и справа пределы разные", "the limits from the left and the right differ"))
+        }
+        return if (v[0].isInfinite()) v[0] else snap(v.average())
+    }
+
+    /** A computed number at a whole one, if within its last digits. */
+    private fun snap(v: Double): Double {
+        val r = round(v)
+        return if (abs(v - r) <= 1e-8 * max(1.0, abs(v))) r else v
     }
 
     fun scalar(e: Expr, vars: Map<String, Double>): Double =
@@ -236,6 +358,12 @@ object Numeric {
     // ------------------------------------------------------------ integrals
 
     /** Adaptive Gauss–Kronrod (7/15), infinite limits by a change of variable. */
+    private const val MAX_TERMS = 1_000_000
+    private const val SERIES_TERMS = 20_000
+    private const val SERIES_AGREE = 1e-7
+    private const val LIMIT_AGREE = 1e-6
+    private const val SIDES_AGREE = 1e-4
+
     fun integrate(f: (Double) -> Double, a: Double, b: Double): Double {
         if (a == b) return 0.0
         if (a > b) return -integrate(f, b, a)

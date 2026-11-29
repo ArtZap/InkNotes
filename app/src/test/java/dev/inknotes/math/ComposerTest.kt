@@ -117,6 +117,8 @@ class FormulaKeysTest {
     fun computedTemplates() {
         fun value(text: String) = (Calc.evaluate(MathPage.parseText(text)!!, Env()) as Answer.Text).lines.single()
         assertEquals("4", value("\\sqrt[3]{64}"))
+        assertEquals("55", value("\\sum_{k=1}^{10}k"))
+        assertEquals("1", value("\\lim_{x\\to 0}\\frac{sin(x)}{x}"))
         assertEquals("3", value("log_{2}(8)"))
         assertEquals("-2", value("\\det{\\mat{1&2\\\\3&4}}").replace("−", "-"))
     }
@@ -124,7 +126,8 @@ class FormulaKeysTest {
     @Test
     fun honestNotes() {
         assertTrue(Correct.unreadable("\\lim_{x\\to 0}x").note!!.isNotEmpty())
-        assertTrue(Correct.cannotCompute("\\sum_{k}^{n}k"))
+        assertTrue(Correct.cannotCompute("\\oint x"))
+        assertTrue(!Correct.cannotCompute("\\sum_{k=1}^{n}k"))
         assertTrue(!Correct.cannotCompute("\\frac{1}{2}"))
         assertTrue(Correct.unreadable("\\frac{□}{2}").note!!.contains("□"))
     }
