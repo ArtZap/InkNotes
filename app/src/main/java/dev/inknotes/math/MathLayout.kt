@@ -476,6 +476,11 @@ object MathLayout {
             val (top, bottom) = if (s.ys[0] < s.ys.last()) 0 to s.ys.lastIndex else s.ys.lastIndex to 0
             if (g.strokes.size == 1 && s.xs[top] - (midX - 0.5f * slope) > 0.3f * w && (midX + 0.5f * slope) - s.xs[bottom] > 0.12f * w) return '∫'
         }
+        // A digit with a comma hung under it is no bracket.
+        if (g.strokes.size == 2) {
+            val (small, big) = g.strokes.sortedBy { it.height }
+            if (small.height < 0.4f * big.height && small.top > big.bottom - 0.2f * big.height) return null
+        }
         if (b.height < TALL * h) {
             // Round brackets as tall as the digits: a narrow arc, both ends to one side.
             if (g.strokes.size != 1 || b.height < PAREN_MIN * h || b.width > 0.45f * b.height || verticalTurns(g.strokes[0]) != 0) return null
@@ -822,7 +827,9 @@ object MathLayout {
             val comma = (
                 b.width < 0.6f * b.height && (
                     (b.height < 0.35f * h && b.top > axis + 0.15f * h) ||
-                        (Tune.commaRel > 0f && b.height < 0.4f * ref.height && b.height < 0.45f * h && b.top > ref.top + 0.7f * ref.height && b.bottom < ref.bottom + 0.3f * ref.height)
+                        (Tune.commaRel > 0f && b.height < 0.4f * ref.height && b.height < 0.45f * h && b.top > ref.top + 0.7f * ref.height && b.bottom < ref.bottom + 0.3f * ref.height) ||
+                        // or wholly under the digit's foot, a little longer
+                        (Tune.commaLow > 0f && b.height < 0.5f * ref.height && b.height < 0.45f * h && b.top > ref.bottom - 0.1f * ref.height && b.bottom < ref.bottom + 0.5f * ref.height)
                     )
                 ) ||
                 // a longer one (−0,1169), or slanting as a tick (0,1), when it clearly hangs below the digit's foot
@@ -910,9 +917,13 @@ object MathLayout {
                 // nothing but its denominator stands.
                 val reach = max(Tune.fracReach * h, min(Tune.longBarReach * bb.width, LONG_BAR_REACH_MAX * h))
                 fun stack(up: Boolean): List<Item> {
+                    // A comma of the numerator hanging down across the bar (269,15 over 2183,6):
+                    // small, begun above the bar, it is the numerator's, not the denominator's.
+                    fun commaAcross(it: Item) = Tune.commaAcross > 0f && it.box.top < bb.cy && it.box.bottom <= bb.cy + 0.15f * h &&
+                        max(it.box.width, it.box.height) < 0.5f * h
                     val cand = pool.filter {
                         it !== bar && it.box.cx in bb.left - 0.15f * h..bb.right + 0.15f * h && !across(it) &&
-                            (if (up) it.box.bottom <= bb.cy + 0.15f * h else it.box.top >= bb.cy - 0.15f * h)
+                            (if (up) it.box.bottom <= bb.cy + 0.15f * h else it.box.top >= bb.cy - 0.15f * h && !commaAcross(it))
                     }
                     val got = ArrayList<Item>()
                     var grew = true
@@ -1135,7 +1146,10 @@ object MathLayout {
             val rows = ArrayList<MutableList<Item>>()
             var bottom = -Float.MAX_VALUE
             for (it in sorted) {
-                if (rows.isEmpty() || it.box.top > bottom - 0.15f * h) {
+                // A comma hanging just under its row (−14,68 in brackets) is no row of its own.
+                val hanging = Tune.commaAcross > 0f && rows.isNotEmpty() && max(it.box.width, it.box.height) < 0.5f * h &&
+                    it.box.top < bottom + 0.3f * h && rows.last().any { o -> abs(o.box.cx - it.box.cx) < 1.5f * h }
+                if (rows.isEmpty() || it.box.top > bottom - 0.15f * h && !hanging) {
                     rows += mutableListOf(it)
                 } else {
                     rows.last() += it
@@ -1214,10 +1228,15 @@ object Tune {
     @JvmField var commaSlant = 1f
 
     /** How long a hanging comma tick may be, of the digit before it (1021,41: a 7 under a thin 14). */
+    /** A short comma may hang wholly below the number's foot (2446,59 under a fraction bar). */
+    @JvmField var commaLow = 1f
     @JvmField var longCommaSize = 0.55f
 
     /** How far below the digit's foot a comma tick may reach, of the digit (2446,59: 0.7). */
     @JvmField var commaHang = 0.8f
+
+    /** Above 0: a small stroke begun above a fraction bar and hanging across it is the numerator's (its comma). */
+    @JvmField var commaAcross = 1f
 
     /** Above 0: two dashes whose left ends start on one upright are the bars of an F (or E), not "=". */
     @JvmField var letterBars = 1f
