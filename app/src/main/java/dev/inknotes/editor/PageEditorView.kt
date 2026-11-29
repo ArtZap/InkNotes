@@ -2094,7 +2094,9 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
             val k = if (d > 1e-3f) ((d - len * 0.6f) / d).coerceAtLeast(0f) else 0f
             paths = listOf(listOf(tail, ShapeRecognizer.P(tail.x + (tip.x - tail.x) * k, tail.y + (tip.y - tail.y) * k)))
         }
-        val shapeStrokes = paths.map { path -> PageStroke(kind, Stroke(brush, shapeInputs(path, pressure)), if (kind == InkKind.DASHED) wet.dash else null) }
+        // A circle or an ellipse is already smooth at its 72 points: no more in between.
+        val round = shape.kind == ShapeRecognizer.Kind.CIRCLE || shape.kind == ShapeRecognizer.Kind.ELLIPSE
+        val shapeStrokes = paths.map { path -> PageStroke(kind, Stroke(brush, shapeInputs(path, pressure, if (round) Float.MAX_VALUE else SHAPE_STEP)), if (kind == InkKind.DASHED) wet.dash else null) }
         doc?.let { it.edit(strokes = it.strokes + shapeStrokes, fills = it.fills + shapeFills) }
         shapeStrokes.mapNotNull { PageEdits.bounds(it) }.reduceOrNull { a, b -> RectF(a).apply { union(b) } }?.let { listener?.onInkAdded(wet.page, it) }
         buzz(HapticFeedbackConstants.CONTEXT_CLICK)
@@ -2111,7 +2113,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
     }
 
     /** Evenly spaced pen inputs along [path] with constant pressure, so the ink is uniform. */
-    private fun shapeInputs(path: List<ShapeRecognizer.P>, pressure: Float): MutableStrokeInputBatch {
+    private fun shapeInputs(path: List<ShapeRecognizer.P>, pressure: Float, step: Float = SHAPE_STEP): MutableStrokeInputBatch {
         val batch = MutableStrokeInputBatch()
         val input = StrokeInput()
         var t = 0L
@@ -2133,7 +2135,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
         for (i in 1 until path.size) {
             val a = path[i - 1]
             val b = path[i]
-            val n = ceil(ShapeRecognizer.dist(a, b) / SHAPE_STEP).toInt().coerceAtLeast(1)
+            val n = ceil(ShapeRecognizer.dist(a, b) / step).toInt().coerceAtLeast(1)
             for (k in 1..n) add(a.x + (b.x - a.x) * k / n, a.y + (b.y - a.y) * k / n)
         }
         return batch

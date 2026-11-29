@@ -69,8 +69,11 @@ object Magnet {
         }
         // Long enough to connect to: not a dot.
         if (hypot(out[0] - out[2], out[1] - out[3]) < 2f && count == 2) return null
+        // A small circle or ellipse simplifies to a dozen corners too: it has none of its own.
+        if (ShapeRecognizer.round(out)) return null
         return out
     }
+
 
     private fun rdp(xs: FloatArray, ys: FloatArray, a: Int, b: Int, eps: Float, keep: BooleanArray) {
         if (b <= a + 1) return
