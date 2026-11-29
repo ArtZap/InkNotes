@@ -119,7 +119,7 @@ object Printer {
         is Mul -> product(e, prec)
         is Pow -> power(e, prec)
         is Fn -> function(e)
-        is Expr.Mat, is Expr.Integral, is Expr.Apply, is Expr.Deriv -> throw MathError(tr("не записать", "cannot be written"))
+        is Expr.Mat, is Expr.Integral, is Expr.Apply, is Expr.Deriv, is Expr.Series -> throw MathError(tr("не записать", "cannot be written"))
     }
 
     private fun numberOrFraction(v: Double): String {

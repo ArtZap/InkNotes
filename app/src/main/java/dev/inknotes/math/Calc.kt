@@ -129,6 +129,13 @@ object Calc {
      * there is nothing to say: unknowns left and the formula reads the same simplified (a
      * word ending in "=" in ordinary notes, or `x + 1 =`).
      */
+    /** A limit as the whole (or its sign): lim 1/x² = ∞ is an answer, not an overflow. */
+    private fun limitOutside(e: Expr): Boolean = when (e) {
+        is Expr.Series -> e.op == "lim"
+        is Expr.Mul -> e.factors.size == 2 && e.factors.any { it is Expr.Num } && e.factors.any { limitOutside(it) }
+        else -> false
+    }
+
     fun evaluate(e: Expr, env: Env): Answer? {
         if (Parser.units && Units.involved(e, env)) Units.answer(e, env)?.let { return it }
         val flags = Flags()
@@ -138,7 +145,7 @@ object Calc {
             return when (val v = Numeric.eval(r)) {
                 is Scalar -> {
                     // ∞ only when it was written: 9^9^9 is just too big to show.
-                    if (v.v.isInfinite() && runCatching { Printer.expr(e) }.getOrNull()?.contains("∞") != true) throw MathError(tr("слишком большое число", "number too large"))
+                    if (v.v.isInfinite() && !limitOutside(e) && runCatching { Printer.expr(e) }.getOrNull()?.contains("∞") != true) throw MathError(tr("слишком большое число", "number too large"))
                     Answer.Text(listOf(Angles.answer(e, v.v, env) ?: Printer.value(v.v)))
                 }
                 is Matrix -> Answer.Grid(List(v.rows) { i -> List(v.cols) { j -> Printer.value(v[i, j]) } })
@@ -358,6 +365,17 @@ object Calc {
                     // The variable's value, if defined, is used after differentiating: x = 2, (x³)' = 12.
                     if (v !in bound) env.variable(v)?.let { d = Algebra.substitute(d, v, it) }
                     d
+                }
+                is Expr.Series -> {
+                    flags.calculus = true
+                    val body = resolve(e.body, env, bound + e.v, flags)
+                    val from = resolve(e.from, env, bound, flags)
+                    val to = e.to?.let { resolve(it, env, bound, flags) }
+                    if (Algebra.containsIntegral(body)) throw MathError(tr("интеграл внутри не умею считать", "an integral inside cannot be computed"))
+                    // Computed in numbers: a letter left (a parameter) has no number to take.
+                    val params = (Algebra.freeVars(body) - e.v) + Algebra.freeVars(from) + (to?.let { Algebra.freeVars(it) } ?: emptySet())
+                    if (params.isNotEmpty()) throw MathError(tr("с буквой ${params.first()} не умею считать", "cannot compute with the letter ${params.first()}"))
+                    Expr.Series(e.op, body, e.v, from, to, e.side)
                 }
                 is Integral -> {
                     flags.calculus = true

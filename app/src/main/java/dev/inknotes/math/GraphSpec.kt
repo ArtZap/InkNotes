@@ -64,6 +64,15 @@ object ExprCodec {
                 put(e.hi, b)
                 b.append(')')
             }
+            is Expr.Series -> {
+                b.append("(L ").append(name(e.op)).append(' ').append(name(e.v)).append(' ').append(e.side).append(' ')
+                put(e.body, b)
+                b.append(' ')
+                put(e.from, b)
+                b.append(' ')
+                put(e.to, b)
+                b.append(')')
+            }
             is Expr.Deriv -> {
                 b.append("(D ").append(e.v?.let(::name) ?: "_").append(' ').append(e.order).append(' ')
                 put(e.body, b)
@@ -122,6 +131,16 @@ object ExprCodec {
                     val hi = node()
                     require(atom() == ")")
                     Expr.Integral(body, v, lo, hi)
+                }
+                "L" -> {
+                    val op = unname(atom())
+                    val v = unname(atom())
+                    val side = atom().toInt()
+                    val body = node()!!
+                    val from = node()!!
+                    val to = node()
+                    require(atom() == ")")
+                    Expr.Series(op, body, v, from, to, side)
                 }
                 "D" -> {
                     val v = atom().let { if (it == "_") null else unname(it) }

@@ -45,6 +45,12 @@ private class Topic(val title: String, val entries: List<Pair<String, String>>)
 
 private val TOPICS = listOf(
     Topic(
+        tr("Новое в 0.91", "What's new in 0.91"),
+        listOf(
+            tr("Суммы и пределы", "Sums and limits") to tr("В калькуляторе формул (вкладка с интегралами) считаются суммы Σ, произведения Π и пределы lim: Σ k² от 1 до 10 = 385, Σ 1/k² до ∞ ≈ 1,64493, lim sin x / x при x → 0 = 1, односторонние пределы, ∞. Если ряд расходится или предел слева и справа разный, ответа нет — так и сказано.", "The formula calculator (the integrals tab) computes sums Σ, products Π and limits lim: Σ k² from 1 to 10 = 385, Σ 1/k² to ∞ ≈ 1.64493, lim sin x / x as x → 0 = 1, one-sided limits, ∞. When a series diverges or the limits from the two sides differ, there is no answer, and it says so."),
+        ),
+    ),
+    Topic(
         tr("Новое в 0.90", "What's new in 0.90"),
         listOf(
             tr("Поиск по лекциям", "Search in lectures") to tr("Поиск находит слова и в тексте записанных лекций. Результат «🔊» открывает страницу, которую вы писали в тот момент, и включает звук с найденной фразы.", "Search finds words in the text of recorded lectures too. A “🔊” result opens the page you were writing at that moment and plays the sound from the phrase found."),
