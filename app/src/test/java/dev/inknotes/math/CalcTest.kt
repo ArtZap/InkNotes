@@ -12,6 +12,21 @@ class CalcTest {
         text(Calc.solve(eqs.map { Parser.parse(it.first) to Parser.parse(it.second) }, env))
 
     @Test
+    fun aPoleAtOneIsNoLinearEquation() {
+        // 1/(x − 1) = 2 at x = 1 gave NaN: taken for linear, x = NaN.
+        assertEquals("x = 1,5", solve(Env(), "\\frac{1}{x-1}" to "2"))
+    }
+
+    @Test
+    fun aRootOfANegativeNumberStaysReal() {
+        assertEquals(4.0, Numeric.pow(-8.0, 2.0 / 3), 1e-9)
+        assertEquals(-2.0, Numeric.pow(-8.0, 1.0 / 3), 1e-9)
+        assertEquals(-32.0, Numeric.pow(-8.0, 5.0 / 3), 1e-9)
+        assertEquals(0.25, Numeric.pow(-8.0, -2.0 / 3), 1e-9)
+        assertTrue(runCatching { Numeric.pow(-8.0, 0.5) }.isFailure)
+    }
+
+    @Test
     fun arithmetic() {
         assertEquals("14", eval("2+3*4"))
         assertEquals("14", eval("2+3·4"))
