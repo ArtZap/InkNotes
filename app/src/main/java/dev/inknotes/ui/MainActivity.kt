@@ -456,6 +456,8 @@ class MainActivity : ComponentActivity() {
             t.close()
         }
         for (t in sideTabs.filter(::stale)) closeSideTab(t)
+        // The rest take what the library changed meanwhile (title, cover, folder, favourite).
+        for (t in tabs + sideTabs) t.adoptLibraryEdits()
     }
 
     /** `.inknote` and `.inknotes` files picked in the library, added under library folder [into]. */

@@ -220,7 +220,8 @@ object Printer {
             "sqrt" -> "√" + paren(str(a, P_POW), a !is Sym && a !is Num)
             "exp" -> str(Pow(Sym("e"), a), 0)
             "fact" -> str(a, P_POW + 1) + "!"
-            "log" -> "log" + subscript(number(e.args[0].let { (it as? Num)?.v ?: throw MathError("log") })).ifEmpty { "_" + str(e.args[0], P_POW + 1) } + "(${str(a, 0)})"
+            // A base that is a number in small digits (log₂); any other written after "_" (log_x).
+            "log" -> "log" + ((e.args[0] as? Num)?.let { subscript(number(it.v)) }?.ifEmpty { null } ?: ("_" + str(e.args[0], P_POW + 1))) + "(${str(a, 0)})"
             "ln" -> if (a is Fn && a.name == "abs") "ln${str(a, 0)}" else "ln(${str(a, 0)})"
             else -> (NAMES[e.name] ?: e.name) + "(" + e.args.joinToString("; ") { str(it, 0) } + ")"
         }

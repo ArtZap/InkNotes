@@ -40,6 +40,19 @@ fun TrashDialog(repo: NotebookRepository, onRestored: (Notebook) -> Unit, onDism
     // Read off the main thread: null while it is read.
     var loaded by remember { mutableStateOf<List<NotebookRepository.Trashed>?>(null) }
     val items = loaded.orEmpty()
+    var purging by remember { mutableStateOf<NotebookRepository.Trashed?>(null) }
+    purging?.let { t ->
+        ConfirmDialog(
+            title = tr("Удалить «${t.notebook.title}» навсегда?", "Delete “${t.notebook.title}” for good?"),
+            text = tr("Тетрадь со всеми страницами и записями будет стёрта с устройства. Вернуть её будет нельзя.", "The notebook with all its pages and recordings is erased from the device. It cannot be brought back."),
+            action = tr("Удалить", "Delete"),
+            onConfirm = {
+                repo.purge(t.notebook)
+                loaded = loaded.orEmpty() - t
+            },
+            onDismiss = { purging = null },
+        )
+    }
     val scope = rememberCoroutineScope()
     LaunchedEffect(Unit) { loaded = repo.io { trash() } }
     var confirmEmpty by remember { mutableStateOf(false) }
@@ -76,10 +89,7 @@ fun TrashDialog(repo: NotebookRepository, onRestored: (Notebook) -> Unit, onDism
                                         loaded = repo.io { trash() }
                                     }
                                 }) { Text(tr("Восстановить", "Restore")) }
-                                TextButton(onClick = {
-                                    repo.purge(t.notebook)
-                                    loaded = items - t
-                                }) { Text(tr("Удалить", "Delete"), color = MaterialTheme.colorScheme.error) }
+                                TextButton(onClick = { purging = t }) { Text(tr("Удалить", "Delete"), color = MaterialTheme.colorScheme.error) }
                             }
                         }
                     }

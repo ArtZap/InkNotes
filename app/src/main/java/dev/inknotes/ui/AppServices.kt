@@ -41,7 +41,6 @@ object AppServices {
             CloudSync(app, repo, prefs),
         )
             .also {
-                instance = it
                 val fixes = it.math.fixes
                 repo.extras = object : NotebookRepository.Extras {
                     override fun files() = fixes.backupFiles()
@@ -51,6 +50,15 @@ object AppServices {
                     }
                 }
                 it.handwriting.quietUntil = android.os.SystemClock.uptimeMillis() + QUIET_START_MS
+                // Anything not written (no space): said, once in a while, wherever the user is.
+                var lastSaid = 0L
+                repo.onWriteFailed = {
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (now - lastSaid > WRITE_FAILED_EVERY_MS) {
+                        lastSaid = now
+                        android.widget.Toast.makeText(app, dev.inknotes.data.tr("Не удалось записать тетрадь: нет места на устройстве или ошибка памяти. Освободите место — запись повторится", "Could not write the notebook: no space on the device or a storage error. Free some space: it will be tried again"), android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
                 // Off the main thread: the start of the app does not wait for the disk.
                 // Notes written over the lock screen by a run of the app that was stopped first.
                 Thread {
@@ -61,6 +69,10 @@ object AppServices {
                         }
                     }
                 }.start()
+                // Published last: another thread sees it only when set up in full.
+                instance = it
             }
     }
+
+    private const val WRITE_FAILED_EVERY_MS = 30_000L
 }

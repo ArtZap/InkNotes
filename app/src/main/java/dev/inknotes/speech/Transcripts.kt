@@ -33,6 +33,9 @@ data class Transcript(val file: String, val lang: String, val doneMs: Long, val 
 object Transcripts {
     private const val HEADER = "#inknotes-speech 1"
 
+    /** Whether [text] is a transcripts file of this kind (else it is damaged or something else). */
+    fun readable(text: String): Boolean = text.startsWith(HEADER)
+
     fun encode(all: Collection<Transcript>): String = buildString {
         append(HEADER).append('\n')
         for (t in all) {

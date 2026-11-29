@@ -964,6 +964,12 @@ class EditorController(
             }
         }
         saveLayers(list.filterIndexed { k, _ -> k != i }, map(notebook.activeLayer))
+        // Every step of undo refers to layers by number: after this one they would put writing
+        // on the wrong layer, or one that is gone. So it is not undone (the dialog says so).
+        undoPages.clear()
+        redoPages.clear()
+        for (d in docs.values) d.clearHistory()
+        updateUndo()
         view?.refresh()
     }
 
@@ -2986,6 +2992,23 @@ class EditorController(
         showStatus(tr("Страница $n не сохранена: $problem. Перенесите часть на другую страницу", "Page $n is not saved: $problem. Move part of it to another page"))
     }
 
+    /**
+     * Page [id] could not be written (no space, a storage error): the copy on disk is the last
+     * one written. Said, kept as unsaved, and tried again shortly.
+     */
+    private fun notWritten(id: String) {
+        savedRevision.remove(id)
+        val n = notebook.pageIds.indexOf(id) + 1
+        showStatus(tr("Страница $n не записана: нет места на устройстве или ошибка памяти. Повторю через 10 секунд — освободите место", "Page $n is not written: no space on the device or a storage error. Trying again in 10 seconds: free some space"))
+        handler.removeCallbacks(saveRunnable)
+        handler.postDelayed(saveRunnable, WRITE_RETRY_MS)
+    }
+
+    /** Title, cover, folder and favourite as the library set them while this tab was open. */
+    fun adoptLibraryEdits() {
+        notebook = repo.withLibraryEdits(notebook)
+    }
+
     /** Writes every page whose revision changed since the last save. */
     fun flush() {
         handler.removeCallbacks(saveRunnable)
@@ -2994,7 +3017,7 @@ class EditorController(
             if (savedRevision[id] == doc.revision) continue
             val content = doc.content()
             val nb = notebook
-            repo.savePageAsync(nb, id, content, { problem, saved -> notSaved(id, problem, saved) }) { handwriting.pageSaved(nb, id, content) }
+            repo.savePageAsync(nb, id, content, { problem, saved -> notSaved(id, problem, saved) }, { handwriting.pageSaved(nb, id, content) }) { notWritten(id) }
             savedRevision[id] = doc.revision
             any = true
         }
@@ -3358,6 +3381,7 @@ class EditorController(
         /** Playing from a mark starts this much before the writing. */
         private const val LISTEN_LEAD_MS = 2000L
         private const val SPEECH_LEAD_MS = 300L
+        private const val WRITE_RETRY_MS = 10_000L
 
         /** Height of typed letters, page units (about 4 mm on A4). */
         private const val TEXT_SIZE = 20f

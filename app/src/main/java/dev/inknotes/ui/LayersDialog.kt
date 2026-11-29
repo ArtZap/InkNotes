@@ -34,6 +34,17 @@ import dev.inknotes.data.Layers
 @Composable
 fun LayersDialog(c: EditorController, onDismiss: () -> Unit) {
     var naming by remember { mutableStateOf<Int?>(null) }
+    var deleting by remember { mutableStateOf<Int?>(null) }
+    deleting?.let { i ->
+        val name = c.notebook.layerList().getOrNull(i)?.name?.ifEmpty { null } ?: tr("Слой ${i + 1}", "Layer ${i + 1}")
+        ConfirmDialog(
+            title = tr("Удалить слой «$name»?", "Delete layer “$name”?"),
+            text = tr("Записи слоя перейдут на основной слой. Отменить это нельзя: история отмен тетради будет очищена.", "The layer's writing moves to the main layer. This cannot be undone: the notebook's undo history is cleared."),
+            action = tr("Удалить", "Delete"),
+            onConfirm = { c.deleteLayer(i) },
+            onDismiss = { deleting = null },
+        )
+    }
     val layers = c.notebook.layerList()
     val selection = c.selectionCount > 0
     AlertDialog(
@@ -58,7 +69,7 @@ fun LayersDialog(c: EditorController, onDismiss: () -> Unit) {
                         FilterChip(selected = layer.visible, onClick = { c.toggleLayerVisible(i) }, label = { Text(if (layer.visible) tr("Виден", "Shown") else tr("Скрыт", "Hidden")) })
                         FilterChip(selected = layer.locked, onClick = { c.toggleLayerLocked(i) }, label = { Text(tr("Закреплён", "Locked")) }, modifier = Modifier.padding(start = 4.dp))
                         if (selection) TextButton(onClick = { c.moveSelectionToLayer(i); onDismiss() }) { Text(tr("Сюда", "Here")) }
-                        if (i > 0) TextButton(onClick = { c.deleteLayer(i) }) { Text("✕") }
+                        if (i > 0) TextButton(onClick = { deleting = i }) { Text("✕") }
                     }
                     HorizontalDivider()
                 }

@@ -129,10 +129,15 @@ object Calc {
      * there is nothing to say: unknowns left and the formula reads the same simplified (a
      * word ending in "=" in ordinary notes, or `x + 1 =`).
      */
-    /** A limit as the whole (or its sign): lim 1/x² = ∞ is an answer, not an overflow. */
+    /**
+     * A limit in it: lim 1/x² = ∞, and so lim 1/x² + 1 or 2·lim 1/x², is an answer, not an
+     * overflow (the ∞ comes from the limit, said by it).
+     */
     private fun limitOutside(e: Expr): Boolean = when (e) {
         is Expr.Series -> e.op == "lim"
-        is Expr.Mul -> e.factors.size == 2 && e.factors.any { it is Expr.Num } && e.factors.any { limitOutside(it) }
+        is Expr.Add -> e.terms.any(::limitOutside)
+        is Expr.Mul -> e.factors.any(::limitOutside)
+        is Expr.Pow -> limitOutside(e.base)
         else -> false
     }
 
