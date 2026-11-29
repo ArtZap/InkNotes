@@ -35,8 +35,12 @@ class DriveSync(
         val held: List<Pair<String, String>> = emptyList(),
         val unread: Int = 0,
         val folderLost: Boolean = false,
+        /** Open in an editor now, with changes on one side or the other: left for later. */
+        val skippedOpen: Int = 0,
+        /** That could not be sent or got (the network, no space): tried again next time. */
+        val failed: Int = 0,
     ) {
-        val nothing get() = uploaded + downloaded + conflicts + trashedHere + trashedThere == 0
+        val nothing get() = uploaded + downloaded + conflicts + trashedHere + trashedThere + skippedOpen + failed == 0
 
         override fun toString() = buildList {
             if (folderLost) add(tr("папки InkNotes на Диске больше нет — тетради отправлены в новую", "the InkNotes folder is gone from the Drive — notebooks were sent to a new one"))
@@ -47,6 +51,8 @@ class DriveSync(
             if (trashedThere > 0) add(tr("в корзину на Диске $trashedThere", "to the trash on the Drive $trashedThere"))
             if (held.isNotEmpty()) add(tr("пропало сразу ${held.size} тетрадей — ничего не удалено, решите ниже", "${held.size} notebooks vanished at once — nothing was deleted, decide below"))
             if (unread > 0) add(tr("не удалось прочитать файлов с Диска: $unread", "files on the Drive that could not be read: $unread"))
+            if (skippedOpen > 0) add(tr("открытые сейчас тетради пропущены: $skippedOpen — синхронизируются, когда их закроете", "notebooks open now were skipped: $skippedOpen — they sync once closed"))
+            if (failed > 0) add(tr("не удалось передать: $failed — повторю в следующий раз", "could not be transferred: $failed — tried again next time"))
         }.joinToString(", ").ifEmpty { tr("всё уже совпадает", "everything is already in sync") }
     }
 
@@ -103,7 +109,11 @@ class DriveSync(
         // Here but unreadable for now: neither deleted here nor to be replaced.
         val unknown = repo.unlisted
         val local = notebooks.values.map { SyncPlan.Local(it.id, it.title, it.updatedAt) }
-        val actions = SyncPlan.plan(local, remote, synced, busy() + unknown)
+        val open = busy()
+        val actions = SyncPlan.plan(local, remote, synced, open + unknown)
+        // What the open ones would have done: said, rather than "everything is in sync".
+        val skippedOpen = SyncPlan.plan(local, remote, synced, unknown).count { it.notebookId in open && it !is SyncPlan.Action.Remember }
+        var failed = 0
         val holdTrash = !trashMany && SyncPlan.massTrash(actions, local.size, remote.map { it.notebookId }.distinct().size)
         val held = ArrayList<Pair<String, String>>()
         var up = 0
@@ -118,6 +128,8 @@ class DriveSync(
             if (replaces && a.notebookId in notebooks && a.notebookId in busy()) continue
             // Unreadable here for now: left alone both ways until it can be read again.
             if (a.notebookId in unknown) continue
+            // One that fails (the network, no space) does not stop the others.
+            try {
             when (a) {
                 is SyncPlan.Action.Upload -> {
                     val nb = notebooks.getValue(a.notebookId)
@@ -141,8 +153,13 @@ class DriveSync(
                         continue
                     }
                     val nb = notebooks.getValue(a.notebookId)
-                    synced[nb.id] = upload(folder, a.fileId, nb)
+                    // Theirs is in hand now: remembered at once, so that if sending ours fails
+                    // the next sync sends it, instead of copying theirs again.
+                    val r = remote.first { it.fileId == a.fileId }
+                    synced[nb.id] = SyncPlan.Synced(a.fileId, TAKEN_THEIRS, r.version)
+                    saveState(state)
                     both++
+                    synced[nb.id] = upload(folder, a.fileId, nb)
                 }
                 is SyncPlan.Action.TrashLocal -> {
                     val nb = notebooks[a.notebookId]
@@ -169,12 +186,18 @@ class DriveSync(
                 }
                 is SyncPlan.Action.Remember -> synced[a.notebookId] = SyncPlan.Synced(a.fileId, a.localAt, a.remoteVersion)
             }
+            } catch (e: java.io.IOException) {
+                // Signed out, or the whole service down: the sync stops and says so as before.
+                if (e is DriveError && (e.code == 401 || e.code == 403)) throw e
+                Log.w(TAG, "${a.notebookId}: ${e.message}")
+                failed++
+            }
             saveState(state)
         }
         // Gone on both sides: forgotten.
         synced.keys.retainAll(notebooks.keys + remote.map { it.notebookId })
         saveState(state)
-        return Report(up, down, both, trashHere, trashThere, held, unread, folderLost)
+        return Report(up, down, both, trashHere, trashThere, held, unread, folderLost, skippedOpen, failed)
     }
 
     /**
@@ -263,6 +286,9 @@ class DriveSync(
         private const val TAG = "DriveSync"
         const val PROP_ID = "inknotesId"
         const val PROP_TIME = "inknotesUpdatedAt"
+
+        /** A conflict whose other side was taken: ours is still to be sent ("changed here"). */
+        private const val TAKEN_THEIRS = -1L
 
         /** The id of the Drive folder in the state file (notebook ids never start with "_"). */
         private const val KEY_FOLDER = "_folder"

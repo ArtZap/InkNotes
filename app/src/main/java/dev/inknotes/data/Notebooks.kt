@@ -988,7 +988,15 @@ class NotebookRepository(filesDir: File) {
     fun importPhotoAsync(nb: Notebook, uri: Uri, resolver: ContentResolver, onDone: (String?) -> Unit) {
         transferring {
             val name = runCatching {
-                val bitmap = decodeUri(resolver, uri, MAX_PHOTO_SIDE)
+                val decoded = decodeUri(resolver, uri, MAX_PHOTO_SIDE)
+                // JPEG has no transparency: a PNG's clear parts would turn black. Laid on white first.
+                val bitmap = if (!decoded.hasAlpha()) decoded else Bitmap.createBitmap(decoded.width, decoded.height, Bitmap.Config.ARGB_8888).also { flat ->
+                    android.graphics.Canvas(flat).apply {
+                        drawColor(android.graphics.Color.WHITE)
+                        drawBitmap(decoded, 0f, 0f, null)
+                    }
+                    decoded.recycle()
+                }
                 val fileName = "bg-${newId()}.jpg"
                 try {
                     atomicWrite(File(dir(nb.id).apply { mkdirs() }, fileName)) { out ->
@@ -1969,11 +1977,18 @@ class NotebookRepository(filesDir: File) {
     // ------------------------------------------------- flash cards
 
     /** Review states of a notebook's cards ([Cards.encode]); empty when none were reviewed. */
-    fun loadCards(nbId: String): Map<String, Cards.State> = onIo {
+    fun loadCards(nbId: String): Map<String, Cards.State> = loadCardsOrNull(nbId) ?: emptyMap()
+
+    /**
+     * The card reviews; null when the file is there but cannot be read, so that the caller
+     * does not write over the history with what little it has.
+     */
+    fun loadCardsOrNull(nbId: String): Map<String, Cards.State>? = onIo {
         if (!UUID_RE.matches(nbId)) return@onIo emptyMap()
         val f = File(dir(nbId), CARDS)
-        if (!f.isFile || f.length() > MAX_JSON_BYTES) return@onIo emptyMap()
-        runCatching { Cards.decode(f.readText()) }.getOrDefault(emptyMap())
+        if (!f.exists()) return@onIo emptyMap()
+        if (!f.isFile || f.length() > MAX_JSON_BYTES) return@onIo null
+        runCatching { Cards.decode(f.readText()) }.getOrNull()
     }
 
     /** Kept on this device only, like the text index: a friend's notebook starts unreviewed. */

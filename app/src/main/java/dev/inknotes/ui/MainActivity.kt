@@ -785,8 +785,20 @@ class MainActivity : ComponentActivity() {
 
     override fun onDestroy() {
         AppServices.get(this).cloud.unwatchOpen(SYNC_KEY)
+        window.decorView.removeCallbacks(firstSync)
+        // Leaving for good (not turning the screen): the tabs are written and let go (their
+        // players, PDF readers, threads). One that is recording keeps on (its notification).
+        if (isFinishing && !isChangingConfigurations) {
+            for (t in tabs + sideTabs) {
+                if (t.recordingSince != null) continue
+                runCatching { t.flush() }
+                runCatching { t.close() }
+            }
+        }
         super.onDestroy()
     }
+
+    private val firstSync = Runnable { if (!isFinishing && !isDestroyed) AppServices.get(this).cloud.autoSync(openIds()) }
 
     /** The first resume of this activity: the sync waits until the notebook has opened. */
     private var resumedOnce = false
@@ -797,7 +809,7 @@ class MainActivity : ComponentActivity() {
             AppServices.get(this).cloud.autoSync(openIds())
         } else {
             resumedOnce = true
-            window.decorView.postDelayed({ if (!isFinishing) AppServices.get(this).cloud.autoSync(openIds()) }, AppServices.QUIET_START_MS)
+            window.decorView.postDelayed(firstSync, AppServices.QUIET_START_MS)
         }
         // A quick note was written meanwhile (over the lock screen, from the tile): an open tab
         // of that notebook has the old pages and is closed, so it can't write over the note.

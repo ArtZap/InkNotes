@@ -128,6 +128,7 @@ fun BackupDialog(backup: Backup, prefs: AppPrefs, onDismiss: () -> Unit) {
     val report = { r: Backup.Result ->
         status = when (r) {
             Backup.Result.Done -> tr("Копия сохранена", "Copy saved")
+            is Backup.Result.Partial -> tr("Копия сохранена без ${r.missing} тетрадей, которые сейчас не читаются", "Copy saved without ${r.missing} notebooks that cannot be read now")
             Backup.Result.Skipped -> null
             is Backup.Result.Failed -> r.reason
         }

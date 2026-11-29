@@ -325,8 +325,12 @@ class EditorController(
         }
         val color = v.selectedInk().groupingBy { it.stroke.brush.colorIntArgb }.eachCount().maxByOrNull { it.value }?.key ?: penColor
         status = tr("Читаю таблицу…", "Reading the table…")
+        // By id: pages added or deleted while it reads move the table's number.
+        val pageId = notebook.pageIds.getOrNull(page) ?: return
         math.tableSums(grid.rows, grid.cols, ink) { result ->
             status = null
+            val at = notebook.pageIds.indexOf(pageId)
+            if (at < 0) return@tableSums showStatus(tr("Страница с таблицей удалена", "The page with the table was deleted"))
             if (result == null || (result.rows.all { it == null } && result.cols.all { it == null })) {
                 return@tableSums showStatus(tr("Не нашлось чисел: нужно хотя бы два в строке или столбце", "No numbers found: at least two in a row or column are needed"))
             }
@@ -346,7 +350,7 @@ class EditorController(
                 if (t == null) continue
                 boxes += dev.inknotes.editor.TextBoxes.box(dev.inknotes.data.PageText(text(t), size, color), grid.right + pad, grid.rows[r] + pad / 2, size * 8)
             }
-            v.insert(page, images = boxes)
+            (view ?: return@tableSums).insert(at, images = boxes)
             showStatus(tr("Итоги: чисел в таблице ${result.numbers}. Отменить — кнопкой «Отменить»", "Totals: ${result.numbers} numbers in the table. Undo removes them"))
         }
     }
@@ -1473,13 +1477,13 @@ class EditorController(
             val result = runCatching {
                 if (format == ExportFormat.PDF) {
                     (outFor(-1, 0) ?: error("cannot open output")).use { out ->
-                        missing += PdfExporter.export(repo, nb, out, pages) { k, total ->
+                        missing += PdfExporter.export(repo, nb, out, pages, exportDark) { k, total ->
                             handler.post { status = tr("Экспорт PDF: $k / $total", "Exporting PDF: $k / $total") }
                         }
                     }
                 } else {
                     pages.forEachIndexed { k, i ->
-                        (outFor(i, k) ?: error("cannot open output")).use { out -> if (!PdfExporter.writePng(repo, nb, i, out)) missing += i + 1 }
+                        (outFor(i, k) ?: error("cannot open output")).use { out -> if (!PdfExporter.writePng(repo, nb, i, out, exportDark)) missing += i + 1 }
                         handler.post { status = tr("Экспорт PNG: ${k + 1} / ${pages.size}", "Exporting PNG: ${k + 1} / ${pages.size}") }
                     }
                 }
@@ -1566,7 +1570,7 @@ class EditorController(
                 val list = pages.mapIndexed { k, i ->
                     val pageId = nb.pageIds[i]
                     val image = dev.inknotes.data.MarkdownNote.imageName(name, i + 1)
-                    val wrote = out.image(folder, image)?.use { o -> PdfExporter.writePng(repo, nb, i, o).also { if (!it) missing += i + 1 } } != null
+                    val wrote = out.image(folder, image)?.use { o -> PdfExporter.writePng(repo, nb, i, o, exportDark).also { if (!it) missing += i + 1 } } != null
                     // The handwriting as the search index read it.
                     val lines = if (textMissing) emptyList() else waitFor<List<TextLine>> { cb -> handwriting.pageText(nb, pageId, cb) }.orEmpty().map { it.text }
                     // Formulas and their answers, as on the page.
@@ -1682,7 +1686,7 @@ class EditorController(
             ) {
                 Thread({
                     val result = runCatching {
-                        java.io.FileOutputStream(destination.fileDescriptor).use { out -> PdfExporter.export(repo, nb, out, pages) { _, _ -> } }
+                        java.io.FileOutputStream(destination.fileDescriptor).use { out -> PdfExporter.export(repo, nb, out, pages, exportDark) { _, _ -> } }
                     }
                     handler.post {
                         when {
@@ -2251,11 +2255,12 @@ class EditorController(
         if (w.pageId != id || fixing != null) return
         val key = w.spec.key ?: return
         val a = answers.firstOrNull { graphKey(it) == key } ?: return
-        redrawAfterFix = null
         val fresh = (a.answer as? dev.inknotes.math.Answer.Graph)?.spec(key)?.let { if (it.isSurface) it else it.with(w.spec.x0, w.spec.x1, w.spec.y0, w.spec.y1, w.spec.points, w.spec.square) }
             ?: (a.answer as? dev.inknotes.math.Answer.Surface)?.spec(key)
             ?: return
+        // The page read before the correction took: still waited for (cleared only once redrawn).
         if (fresh.encode() == w.spec.encode()) return
+        redrawAfterFix = null
         val img = w.image ?: return
         saveGraph(GraphWin(fresh, id, a, img), fresh, img.w / img.h.coerceAtLeast(1f))
     }
@@ -2856,8 +2861,14 @@ class EditorController(
             cardExec.execute {
                 val pages = HashMap<String, PageContent>()
                 val cards = ArrayList<StudyCard>()
+                val skipped = HashSet<String>()
                 for ((index, pageId) in nb.pageIds.withIndex()) {
-                    val content = open[pageId] ?: runCatching { repo.loadPage(nb, pageId) }.getOrNull() ?: continue
+                    // A page that does not read now: its cards are not shown, and their history is kept.
+                    val content = open[pageId] ?: runCatching { repo.readPage(nb, pageId) }.getOrNull()
+                    if (content == null) {
+                        skipped += pageId
+                        continue
+                    }
                     val w = nb.pageWidthUnits(pageId)
                     val h = nb.pageHeightUnits(pageId)
                     val bands = content.strokes.filter { it.kind == InkKind.SPOILER }
@@ -2870,13 +2881,16 @@ class EditorController(
                         cards += StudyCard(index, pageId, dev.inknotes.data.Cards.key(pageId, b.left, b.top, b.right, b.bottom), b, area)
                     }
                 }
-                val states = repo.loadCards(nb.id)
+                val states = repo.loadCardsOrNull(nb.id)
                 handler.post {
                     status = null
                     cardPages.clear()
                     cardPages.putAll(pages)
-                    cardStates = states
+                    cardStates = states.orEmpty()
+                    cardsUnreadable = states == null
+                    cardsSkipped = skipped
                     studyCards = cards
+                    if (states == null) showStatus(tr("Файл повторений карточек не читается: оценки сейчас не сохранятся, прежняя история не тронута", "The card review file does not read: grades will not be saved now, the old history is left as it is"))
                 }
             }
         }
@@ -2930,10 +2944,17 @@ class EditorController(
     fun gradeCard(card: StudyCard, grade: dev.inknotes.data.Cards.Grade) {
         val today = dev.inknotes.data.Cards.today()
         cardStates = cardStates + (card.key to dev.inknotes.data.Cards.grade(cardStates[card.key], grade, today))
-        // Cards of bands no longer on the pages are dropped from the file.
+        // Never over a history that could not be read.
+        if (cardsUnreadable) return
+        // Cards of bands no longer on the pages are dropped from the file; those of pages that
+        // did not read just now are kept (the page is not gone).
         val keys = studyCards.orEmpty().map { it.key }.toSet()
-        repo.saveCardsAsync(notebook.id, cardStates.filterKeys { it in keys })
+        val skipped = cardsSkipped
+        repo.saveCardsAsync(notebook.id, cardStates.filterKeys { it in keys || it.substringBefore(':') in skipped })
     }
+
+    private var cardsUnreadable = false
+    private var cardsSkipped: Set<String> = emptySet()
 
     /** Leaves the review at the card's page. */
     fun showCard(card: StudyCard) {
@@ -3003,6 +3024,9 @@ class EditorController(
         handler.removeCallbacks(saveRunnable)
         handler.postDelayed(saveRunnable, WRITE_RETRY_MS)
     }
+
+    /** Exported as it is seen: on the dark paper from the dark theme (its ink is light). */
+    private val exportDark: Boolean get() = dark
 
     /** Title, cover, folder and favourite as the library set them while this tab was open. */
     fun adoptLibraryEdits() {

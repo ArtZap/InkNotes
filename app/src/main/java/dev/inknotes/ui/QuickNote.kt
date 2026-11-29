@@ -85,6 +85,9 @@ class QuickNoteActivity : ComponentActivity() {
     /** The note written over the lock screen (null: the quick notes notebook itself is open). */
     private var lockNote: Notebook? = null
 
+    /** Told to the sync (which keeps it weakly: held here): the note open now is not replaced under the pen. */
+    private val openForSync: () -> Set<String> = { setOfNotNull(controller?.notebook?.id, lockNote?.id) }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // The language was changed in the system settings of the app while it ran: start anew in it.
@@ -97,6 +100,7 @@ class QuickNoteActivity : ComponentActivity() {
         val prefs = services.prefs
         penButton = PenButtonBinding(this)
         val locked = getSystemService(KeyguardManager::class.java)?.isKeyguardLocked == true
+        services.cloud.watchOpen(SYNC_KEY, openForSync)
         lifecycleScope.launch {
             val nb = if (locked) QuickNotes.prepareLocked(services.repo).also { lockNote = it } else QuickNotes.prepare(services.repo, prefs)
             val dark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
@@ -127,6 +131,7 @@ class QuickNoteActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        AppServices.get(this).cloud.unwatchOpen(SYNC_KEY)
         controller?.let {
             it.flush()
             it.close()
@@ -143,6 +148,10 @@ class QuickNoteActivity : ComponentActivity() {
     @android.annotation.SuppressLint("RestrictedApi")
     override fun dispatchKeyEvent(event: KeyEvent): Boolean =
         controller?.handleKey(event) == true || super.dispatchKeyEvent(event) || controller?.handleShortcut(event) == true
+
+    private companion object {
+        const val SYNC_KEY = "quick-note"
+    }
 }
 
 /** A tile in the quick settings: a quick note, over the lock screen too. */

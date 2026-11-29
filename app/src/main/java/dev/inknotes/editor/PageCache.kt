@@ -78,6 +78,7 @@ internal class PageCache(private val invalidate: () -> Unit) {
 
         /** After a picture that could not be made (out of memory): not before this (uptime). */
         var retryAt = 0L
+        var sharperAfter = 0L
     }
 
     private val entries = IdentityHashMap<PageDocument, Entry>()
@@ -140,7 +141,9 @@ internal class PageCache(private val invalidate: () -> Unit) {
             if (!patch(e, doc, excluded, picture)) render(doc, e, look, target, excluded, picture)
         }
         // A sharper (or lighter) picture for the zoom now shown.
-        if (target > e.scale * RESCALE || target < e.scale / RESCALE) render(doc, e, look, target, excluded, picture)
+        // Not while only half as sharp from a lack of memory: the same failing render again.
+        val sharpenLater = target > e.scale && android.os.SystemClock.uptimeMillis() < e.sharperAfter
+        if (!sharpenLater && (target > e.scale * RESCALE || target < e.scale / RESCALE)) render(doc, e, look, target, excluded, picture)
         // Zoomed in far past what a picture can hold: the caller draws what is visible.
         if (viewScale > e.scale * MAX_BLUR) return Result.ZOOMED
         val tiles = e.bitmap ?: return Result.NOT_READY
@@ -473,8 +476,9 @@ internal class PageCache(private val invalidate: () -> Unit) {
                         main.postDelayed({ invalidate() }, RETRY_MS)
                         return@post
                     }
-                    // Only half as sharp (memory): not asked for full sharpness again at once.
-                    if (drawnAt < scale) e.retryAt = android.os.SystemClock.uptimeMillis() + 10 * RETRY_MS
+                    // Only half as sharp (memory): full sharpness is not asked for again at once.
+                    // A new look or new content is still drawn at once (only sharpening waits).
+                    if (drawnAt < scale) e.sharperAfter = android.os.SystemClock.uptimeMillis() + 10 * RETRY_MS
                     e.bitmap = bitmap
                     e.scale = drawnAt
                     e.strokes = strokes
