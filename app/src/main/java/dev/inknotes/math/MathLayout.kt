@@ -212,6 +212,17 @@ object MathLayout {
                 iDot(a, b, h) || iDot(b, a, h) ||
                 // an x written as two arcs back to back, ")(" touching in the middle
                 arcsOfX(a, b, h) || arcsOfX(b, a, h)
+            // A decimal comma touching the digit before it (11,88 with the comma under the 8):
+            // a short straight tick hanging under its right part is not part of it; joined,
+            // the digit stood tall as a brace.
+            // The number goes on right after it on the line (8 of 11,88): a comma has digits after it.
+            fun commaUnder(c: Ink, d: Ink) = Tune.commaApart > 0f && max(c.width, c.height) < 0.45f * h && c.height < 0.45f * d.height &&
+                d.height in 0.5f * h..1.4f * h && c.top > d.bottom - 0.2f * d.height && c.bottom > d.bottom + 0.1f * h && c.cx > d.cx && straight(c, 0.2f) &&
+                strokes.any { e ->
+                    e !== c && e !== d && e.left > c.cx && e.left - c.right < 0.8f * h && e.height > 0.5f * d.height &&
+                        abs(e.bottom - d.bottom) < 0.35f * d.height
+                }
+            if (joined && (commaUnder(a, b) || commaUnder(b, a))) continue
             if (joined) parent[find(i)] = find(j)
         }
         return strokes.indices.groupBy(::find).values.map { idx -> G(Glyph(idx.map { strokes[it] })) }
@@ -341,6 +352,8 @@ object MathLayout {
 
     private fun tick(t: Ink, other: Ink, h: Float): Boolean {
         if (max(t.width, t.height) > 0.45f * h || t.xs.size < 2 || !straight(t, 0.2f)) return false
+        // Hanging from the foot it is a decimal comma (1021,41), not a flag or a bar.
+        if (Tune.commaSlant > 0f && t.top > other.bottom - 0.2f * other.height && t.bottom > other.bottom + 0.1f * h) return false
         val tol = 0.12f * h
         fun near(x: Float, y: Float): Boolean {
             for (k in other.xs.indices) if (abs(other.xs[k] - x) < tol && abs(other.ys[k] - y) < tol) return true
@@ -644,7 +657,7 @@ object MathLayout {
                 } else {
                     level(b, ref, ax, tick = item.glyph.strokes.size == 1 && straight(item.glyph.strokes[0], 0.2f))
                 }
-                    afterComma = r0 != null && !refStructure && level == Level.BASE && b.height < 0.45f * r0.height &&
+                    afterComma = r0 != null && !refStructure && level == Level.BASE && b.height < max(0.45f, Tune.longCommaSize) * r0.height &&
                     b.width < 0.8f * max(b.height, 0.5f * b.width + 0.01f) && b.top > r0.top + 0.6f * r0.height && b.left > r0.cx
                 // A short dash is a minus, not a dot (the − of f⁻¹ read f·1).
                 val tiny = max(b.width, b.height) < 0.22f * h && !(Tune.shortMinus > 0f && b.width >= 3f * max(b.height, 0.5f) && b.width >= Tune.shortMinus * h)
@@ -804,13 +817,17 @@ object MathLayout {
             // A decimal comma hangs a little below the line; it is not an index.
             // Measured on the symbol before it too (327,2 in a numerator, where the line's middle
             // says little): short, thin, starting low on that symbol.
-            val comma = b.width < 0.6f * b.height && (
-                (b.height < 0.35f * h && b.top > axis + 0.15f * h) ||
-                    (Tune.commaRel > 0f && b.height < 0.4f * ref.height && b.height < 0.45f * h && b.top > ref.top + 0.7f * ref.height && b.bottom < ref.bottom + 0.3f * ref.height) ||
-                    // a longer one (−0,1169) when it clearly hangs below the digit's foot
-                    (Tune.longCommas > 0f && tick && b.height < 0.5f * ref.height && b.height < 0.5f * h && b.top > ref.top + 0.7f * ref.height &&
-                        b.bottom > ref.bottom + 0.1f * ref.height && b.bottom < ref.bottom + 0.6f * ref.height)
-                )
+            // a tick may slant: as wide as high
+            val slant = if (Tune.commaSlant > 0f) 1.0f else 0.6f
+            val comma = (
+                b.width < 0.6f * b.height && (
+                    (b.height < 0.35f * h && b.top > axis + 0.15f * h) ||
+                        (Tune.commaRel > 0f && b.height < 0.4f * ref.height && b.height < 0.45f * h && b.top > ref.top + 0.7f * ref.height && b.bottom < ref.bottom + 0.3f * ref.height)
+                    )
+                ) ||
+                // a longer one (−0,1169), or slanting as a tick (0,1), when it clearly hangs below the digit's foot
+                (Tune.longCommas > 0f && tick && b.width < slant * b.height && b.height < Tune.longCommaSize * ref.height &&
+                    b.height < 0.5f * h && b.top > ref.top + 0.7f * ref.height && b.bottom > ref.bottom + 0.1f * ref.height && b.bottom < ref.bottom + Tune.commaHang * ref.height)
             if (small && !comma && b.height < Tune.subSize * h && max(b.width, b.height) >= 0.22f * h && b.top > axis + Tune.subTop * h && b.bottom > axis + Tune.subBottom * h) return Level.SUB
             // An index beside the symbol it belongs to (T₈₅₀, L₀): smaller than it, starting well
             // down it and reaching below its foot. The line's own middle can be wrong when much
@@ -1186,6 +1203,21 @@ object Tune {
 
     /** Above 0: a small symbol right before a root, in its upper part, is the root's degree (∛). */
     @JvmField var degreeBefore = 1f
+
+    /** Above 0: a side whose layout fails at the line's height is laid out again at its own symbols' height. */
+    @JvmField var sideHeight = 1f
+
+    /** Above 0: a comma touching the digit before it, hanging under its right part, stays a symbol of its own. */
+    @JvmField var commaApart = 0f
+
+    /** Above 0: a hanging comma tick may slant, as wide as high (0,1), and still be no index. */
+    @JvmField var commaSlant = 1f
+
+    /** How long a hanging comma tick may be, of the digit before it (1021,41: a 7 under a thin 14). */
+    @JvmField var longCommaSize = 0.55f
+
+    /** How far below the digit's foot a comma tick may reach, of the digit (2446,59: 0.7). */
+    @JvmField var commaHang = 0.8f
 
     /** Above 0: two dashes whose left ends start on one upright are the bars of an F (or E), not "=". */
     @JvmField var letterBars = 1f

@@ -45,6 +45,13 @@ private class Topic(val title: String, val entries: List<Pair<String, String>>)
 
 private val TOPICS = listOf(
     Topic(
+        tr("Новое в 0.76", "What's new in 0.76"),
+        listOf(
+            tr("Длинная запятая", "A long comma") to tr("Запятая длинной галочкой под цифрой (1021,41; 2446,59) больше не приклеивается к цифре и не поднимает следующие цифры в степень.", "A comma drawn as a long tick under a digit (1021,41; 2446,59) is no longer joined to the digit or raises the digits after it into an exponent."),
+            tr("Цепочки вычислений", "Chains of working") to tr("Средняя часть цепочки (F = 118 + 2·40·0,1 = 126) больше не теряется из-за мелких единиц после «=».", "The middle of a chain (F = 118 + 2·40·0,1 = 126) is no longer lost because of small units after the \"=\"."),
+        ),
+    ),
+    Topic(
         tr("Новое в 0.75", "What's new in 0.75"),
         listOf(
             tr("Корни", "Roots") to tr("Длинный плоский знак корня больше не принимается за черту дроби: √(325² + 38²) считается. Показатель, написанный перед корнем без «галочки» (∛), берётся корнем, а не степенью буквы перед ним. Запятые в числах под корнем остаются под корнем.", "A long flat root sign is no longer taken for a fraction bar: √(325² + 38²) is computed. A degree written before a root without a tick (∛) belongs to the root, not as an exponent to the letter before it. Commas in numbers under a root stay under it."),
