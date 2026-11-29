@@ -10,6 +10,14 @@ class CardsTest {
     private fun days(s: Cards.State, today: Long) = s.due - today
 
     @Test
+    fun aLongRunIsReadBack() {
+        var s: Cards.State? = Cards.State(Cards.MAX_BOX, 10)
+        s = Cards.grade(s, Cards.Grade.GOOD, 20)
+        assertEquals(Cards.MAX_BOX, s.box)
+        assertEquals(s.box, Cards.decode(Cards.encode(mapOf("k" to s)))["k"]?.box)
+    }
+
+    @Test
     fun newCardIsDue() = assertTrue(Cards.isDue(null, 100))
 
     @Test
