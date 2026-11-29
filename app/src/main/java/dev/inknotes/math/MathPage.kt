@@ -964,10 +964,21 @@ object MathPage {
         val read = reader.read(hole.strokes, hole.h).map(MathText::normalize).filter { it.isNotEmpty() }.map(::digitIndex)
         // A comma drawn between digits, under their foot, that the first reading left out
         // (2446,59 read 244659 first): the next reading with it goes first.
-        val texts = if (Tune.commaSeen > 0f && read.size > 1 && read[0].none { it == ',' || it == '.' } && hasComma(hole.strokes, hole.h)) {
+        val texts = (if (Tune.commaSeen > 0f && read.size > 1 && read[0].none { it == ',' || it == '.' } && hasComma(hole.strokes, hole.h)) {
             val withIt = read.take(3).firstOrNull { t -> Regex("\\d[,.]\\d").containsMatchIn(t) && t.filter { it.isDigit() } == read[0].filter { it.isDigit() } }
             if (withIt != null) listOf(withIt) + (read - withIt) else read
-        } else read
+        } else read).let { texts0 ->
+            // A run that begins with a drawn "(" taller than its digits (the "(" of (13,5 under a
+            // root), read as 1 or not at all: the "(" goes back in front.
+            val first = hole.strokes.minByOrNull { it.left }
+            val rest = hole.strokes.filter { it !== first && it.height > 0.4f * hole.h }
+            if (Tune.parenInRun > 0f && first != null && rest.size >= 2 && first.height > 1.25f * rest.maxOf { it.height } && first.width > 0.22f * first.height &&
+                MathLayout.parenOpening(first) && texts0.firstOrNull()?.startsWith("(") == false
+            ) {
+                val read = texts0.filter { it.startsWith("(") }
+                (read + texts0.flatMap { t -> if (t.first() in "1lI|" && t.length > 1) listOf("(" + t.drop(1), t) else listOf(t) } + texts0.take(2).map { "(" + it }).distinct()
+            } else texts0
+        }
         // A lone upright read as l or I is a 1 nine times in ten (CROHME, read by ML Kit on
         // the emulator: l 47 of 51, I 33 of 38), so 1 is tried first; not when the page has
         // that letter already (l = 2 м above: the length).
@@ -986,7 +997,7 @@ object MathPage {
         val all = (main.take(MAX_CANDIDATES) + digits + lookalikes).distinct()
         // Computing: digit readings first, so the combinations tried first are numbers
         // (1/5 · 5/1, not I/s · s/d) — there are too many to try them all.
-        return if (prefer == Prefer.NUMBERS) all.sortedBy { t -> if (t.all { it.isDigit() || it == ',' || it == '.' }) 0 else 1 } else all
+        return if (prefer == Prefer.NUMBERS) all.sortedBy { t -> if (t.all { it.isDigit() || it == ',' || it == '.' || it == '(' || it == ')' }) 0 else 1 } else all
     }
 
     /**
@@ -1724,7 +1735,9 @@ object MathPage {
                         (m.isDash && m.width > 0.45f * h && c.cx in m.left - 0.15f * h..m.right + 0.15f * h &&
                             max(c.top - m.bottom, m.top - c.bottom) < 0.8f * h && c !in otherLine &&
                             // a root with its long bar holds what is under the bar, not the line below its foot
-                            (Tune.rootFoot <= 0f || m.height < 0.6f * h || c.top < m.bottom)) ||
+                            (Tune.rootFoot <= 0f || m.height < 0.6f * h || (c.top < m.bottom &&
+                                // nor the line over its bar, short of its end (an exponent is past it)
+                                (c.bottom > m.top - 0.1f * h || c.left > m.right - 0.3f * h)))) ||
                         // an exponent; not the foot of the line above (dense notes: its denominators)
                         (c.left in m.right - 0.3f * h..m.right + 0.8f * h && c.bottom in m.top - 0.5f * h..m.cy + 0.25f * h && c.height < 1.3f * h && c !in otherLine) ||
                         // the next or previous symbol of an exponent already taken (the − and 1 of ⁻¹)
