@@ -218,7 +218,11 @@ fun EditorScreen(
     androidx.compose.runtime.LaunchedEffect(controller.uiRequest) {
         when (controller.uiRequest) {
             "search" -> showSearch = true
-            "export" -> showExport = true
+            "export" -> {
+                // The sheet as the theme in use, to begin with.
+                controller.exportDark = controller.dark
+                showExport = true
+            }
             "print" -> controller.print(context, controller.exportIndices(EditorController.ExportPages.All))
             "timer" -> showTimer = true
         }
@@ -304,7 +308,10 @@ fun EditorScreen(
         onPageShift = { showShift = true },
         onShare = { share() },
         onSave = { saveLauncher.launch("${controller.fileName(controller.notebook.title)}.inknote") },
-        onPdf = { showExport = true },
+        onPdf = {
+            controller.exportDark = controller.dark
+            showExport = true
+        },
         onPdfShare = { shareExport(EditorController.ExportFormat.PDF, controller.exportIndices(EditorController.ExportPages.All)) },
         onPrint = { controller.print(context, controller.exportIndices(EditorController.ExportPages.All)) },
         onScan = scan,
@@ -449,6 +456,8 @@ fun EditorScreen(
             currentPage = controller.pageIndex,
             initialFormat = controller.exportFormat,
             initialPages = controller.exportPagesChoice,
+            darkSheet = controller.exportDark,
+            onDarkSheet = { controller.exportDark = it },
             onDismiss = { showExport = false },
             onShare = { format, pages ->
                 showExport = false

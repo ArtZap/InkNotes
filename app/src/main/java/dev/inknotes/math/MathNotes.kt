@@ -50,7 +50,8 @@ class MathNotes(
     /** Called on the main thread when the feature becomes ready (to compute open pages). */
     var onReady: (() -> Unit)? = null
 
-    private val exec = Executors.newSingleThreadExecutor { r -> Thread(r, "math").apply { isDaemon = true } }
+    // At background priority: recognizing a page must not take the cores from the pen.
+    private val exec = Executors.newSingleThreadExecutor { r -> dev.inknotes.data.backgroundThread("math", r, daemon = true) }
     private val main = Handler(Looper.getMainLooper())
     private val model = DigitalInkRecognitionModel.builder(DigitalInkRecognitionModelIdentifier.EN_US).build()
 

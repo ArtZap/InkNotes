@@ -45,6 +45,13 @@ private class Topic(val title: String, val entries: List<Pair<String, String>>)
 
 private val TOPICS = listOf(
     Topic(
+        tr("Новое в 0.93", "What's new in 0.93"),
+        listOf(
+            tr("Лист при экспорте", "Sheet for export") to tr("В окне «Экспорт» — «Лист: светлый / тёмный». Базовые цвета ручек встают на свои места в палитре выбранного листа (белая ручка тёмного листа — чёрная на светлом), добавленные цвета не меняются. Печать — всегда на светлом листе.", "The Export window has “Sheet: light / dark”. The starting pen colours take their places in the chosen sheet's palette (the dark sheet's white pen is black on a light one); colours you added stay as they are. Printing is always on a light sheet."),
+            tr("Перо сразу после открытия", "The pen right after opening") to tr("Распознавание формул и поиска ждёт пару секунд после открытия тетради и не работает, пока перо касается экрана; фоновая работа уступает перу.", "Recognition for formulas and search waits a couple of seconds after a notebook opens and pauses while the pen touches the screen; background work gives way to the pen."),
+        ),
+    ),
+    Topic(
         tr("Новое в 0.92", "What's new in 0.92"),
         listOf(
             tr("Сохранность", "Safety of your notes") to tr("Если страница или тетрадь не записалась (нет места), приложение говорит об этом и повторяет запись. Открытая вкладка больше не возвращает старое название, обложку или папку. Запись звука, страница, слой и тетрадь из корзины удаляются только после вопроса. Повреждённый файл расшифровок или повторений карточек откладывается, а не стирается.", "If a page or notebook could not be written (no space), the app says so and tries again. An open tab no longer brings back an old title, cover or folder. A recording, a page, a layer and a notebook in the trash are deleted only after a question. A damaged file of transcripts or card reviews is put aside, not erased."),
