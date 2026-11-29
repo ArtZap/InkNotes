@@ -280,8 +280,13 @@ object MathLayout {
      */
     private fun iDot(d: Ink, s: Ink, h: Float): Boolean {
         if (max(d.width, d.height) >= 0.28f * h) return false
-        if (s.width >= 0.25f * h || s.height < 0.25f * h || s.height > 0.8f * h || s.height < 2.5f * max(s.width, 0.05f * h)) return false
         val gap = s.top - d.bottom
+        // "in" written in one stroke: the dot over the top of its first upright.
+        if (Tune.joinedDot > 0f && s.width >= 0.25f * h && s.width < 1.2f * h && s.height >= 0.4f * h && s.height <= 0.8f * h &&
+            gap > -0.05f * h && gap < 0.6f * h && d.cx < s.cx &&
+            s.xs.indices.any { k -> abs(s.xs[k] - d.cx) < 0.2f * h && s.ys[k] < s.top + 0.25f * s.height }
+        ) return true
+        if (s.width >= 0.25f * h || s.height < 0.25f * h || s.height > 0.8f * h || s.height < 2.5f * max(s.width, 0.05f * h)) return false
         return gap > -0.05f * h && gap < max(0.6f * h, 1.1f * s.height) && abs(d.cx - s.cx) < 0.22f * h
     }
 
@@ -493,7 +498,8 @@ object MathLayout {
         // A bracket drawn in one stroke runs one way, top to bottom (or back); a y goes down,
         // up its second arm and down its tail.
         val one = g.strokes.singleOrNull()
-        val monotonic = one == null || verticalTurns(one) == 0
+        // (a small hook where the pen came down or lifted is no turn)
+        val monotonic = one == null || verticalTurns(one) == 0 || (Tune.bracketHook > 0f && hooksOnly(one))
         return when {
             ends - midX > 0.2f * w && monotonic -> if (cusp(g, b, w, left = true) || (q1 + q3) / 2 - midX > 0.32f * w) '{' else '('
             midX - ends > 0.2f * w && monotonic -> if (cusp(g, b, w, left = false) || midX - (q1 + q3) / 2 > 0.32f * w) '}' else ')'
@@ -503,6 +509,22 @@ object MathLayout {
     }
 
     /** Times the stroke turns between going down and going up (by more than a sixth of its height). */
+    /**
+     * [s] runs one way between its top and its bottom; what comes before or after them is a
+     * hook less than a fifth of its height.
+     */
+    private fun hooksOnly(s: Ink): Boolean {
+        val top = s.ys.indices.minByOrNull { s.ys[it] }!!
+        val bottom = s.ys.indices.maxByOrNull { s.ys[it] }!!
+        val a = min(top, bottom)
+        val b = max(top, bottom)
+        if (b - a < 3) return false
+        fun span(from: Int, to: Int) = if (to <= from) 0f else (from..to).maxOf { s.ys[it] } - (from..to).minOf { s.ys[it] }
+        if (span(0, a) > 0.2f * s.height || span(b, s.ys.lastIndex) > 0.2f * s.height) return false
+        val mid = Ink(s.xs.copyOfRange(a, b + 1), s.ys.copyOfRange(a, b + 1))
+        return verticalTurns(mid) == 0
+    }
+
     internal fun verticalTurns(s: Ink): Int {
         val step = max(0.5f, s.height / 6f)
         var turns = 0
@@ -661,6 +683,16 @@ object MathLayout {
                     Level.BASE
                 } else {
                     level(b, ref, ax, tick = item.glyph.strokes.size == 1 && straight(item.glyph.strokes[0], 0.2f))
+                }.let { lv ->
+                    // A long tick hanging under the foot with a symbol of the same size right
+                    // after it on the line (1,5 under a fraction bar): a comma, not an index.
+                    val nx = items.getOrNull(items.indexOf(item) + 1)
+                    if (Tune.commaBeforeDigit > 0f && lv == Level.SUB && r0 != null && !refStructure && nx is G &&
+                        item.glyph.strokes.size == 1 && straight(item.glyph.strokes[0], 0.2f) && b.width < 0.6f * b.height &&
+                        b.height < 0.6f * r0.height && b.top > r0.top + 0.6f * r0.height && b.bottom > r0.bottom &&
+                        nx.box.height in 0.6f * r0.height..1.4f * r0.height && abs(nx.box.bottom - r0.bottom) < 0.35f * r0.height &&
+                        nx.box.left - b.right < 0.6f * h && nx.box.top < b.top
+                    ) Level.BASE else lv
                 }
                     afterComma = r0 != null && !refStructure && level == Level.BASE && b.height < max(0.45f, Tune.longCommaSize) * r0.height &&
                     b.width < 0.8f * max(b.height, 0.5f * b.width + 0.01f) && b.top > r0.top + 0.6f * r0.height && b.left > r0.cx
@@ -776,7 +808,9 @@ object MathLayout {
         private fun sign(g: Glyph): String? {
             // A pen dot left at the end of a stroke is not part of the shape.
             val st = g.strokes.filter { max(it.width, it.height) >= 0.15f * h }.ifEmpty { return null }
-            if (st.size == 1 && st[0].isDash && st[0].width < 1.3f * h && st[0].width > 0.2f * h) return "-"
+            // (not a flat scribble going up and down: "см" written low after a number)
+            if (st.size == 1 && st[0].isDash && st[0].width < 1.3f * h && st[0].width > 0.2f * h &&
+                (Tune.wavyNotMinus <= 0f || st[0].height < 0.3f * h || verticalTurns(st[0]) < 3)) return "-"
             if (st.size != 2 || Box.of(st).height > 1.1f * h) return null
             val (v, d) = if (st[0].isDash) st[1] to st[0] else st[0] to st[1]
             // Upright and roughly straight: a crossed 7 has the same cross, but its stroke slants
@@ -919,11 +953,15 @@ object MathLayout {
                 fun stack(up: Boolean): List<Item> {
                     // A comma of the numerator hanging down across the bar (269,15 over 2183,6):
                     // small, begun above the bar, it is the numerator's, not the denominator's.
-                    fun commaAcross(it: Item) = Tune.commaAcross > 0f && it.box.top < bb.cy && it.box.bottom <= bb.cy + 0.15f * h &&
-                        max(it.box.width, it.box.height) < 0.5f * h
+                    fun commaAcross(it: Item) = Tune.commaAcross > 0f && it.box.top < bb.cy && it.box.bottom <= bb.cy + (if (Tune.commaDeep > 0f) 0.35f else 0.15f) * h &&
+                        (max(it.box.width, it.box.height) < 0.5f * h ||
+                            // or a digit with its comma joined, the comma hanging through the bar (60, in 160,79)
+                            (Tune.digitCommaAcross > 0f && it is G && it.glyph.strokes.size >= 2 && it.box.cy < bb.cy - 0.2f * h &&
+                                it.glyph.strokes.count { s -> s.bottom > bb.cy } == 1 &&
+                                it.glyph.strokes.single { s -> s.bottom > bb.cy }.let { s -> max(s.width, s.height) < 0.5f * h && s.top < bb.cy }))
                     val cand = pool.filter {
                         it !== bar && it.box.cx in bb.left - 0.15f * h..bb.right + 0.15f * h && !across(it) &&
-                            (if (up) it.box.bottom <= bb.cy + 0.15f * h else it.box.top >= bb.cy - 0.15f * h && !commaAcross(it))
+                            (if (up) it.box.bottom <= bb.cy + 0.15f * h || commaAcross(it) else it.box.top >= bb.cy - 0.15f * h && !commaAcross(it))
                     }
                     val got = ArrayList<Item>()
                     var grew = true
@@ -1202,6 +1240,8 @@ object Tune {
 
     /** Above 0: after a decimal comma low beside a number, a symbol of that number's size stays on its line. */
     @JvmField var afterComma = 1f
+    /** A long tick under a symbol, with one of its size right after it, is a comma (1,5). */
+    @JvmField var commaBeforeDigit = 1f
 
     /** Above 0: a long straight slanted line crossing a formula's line is a drawing's, not a symbol of the formula. */
     @JvmField var drawingLines = 1f
@@ -1237,6 +1277,20 @@ object Tune {
 
     /** Above 0: a small stroke begun above a fraction bar and hanging across it is the numerator's (its comma). */
     @JvmField var commaAcross = 1f
+    /** A flat stroke going up and down three times or more is no minus. */
+    @JvmField var wavyNotMinus = 1f
+    /** A tall bracket may begin with a hook up to a fifth of its height. */
+    @JvmField var bracketHook = 1f
+    /** A minus before a symbol taken, under or over a bar, belongs to the side (MathPage.side). */
+    @JvmField var leadingSign = 1f
+    /** A side does not take in the line under the foot of a root (MathPage.side). */
+    @JvmField var rootFoot = 1f
+    /** The comma of a line above hanging into this one stays out of its sides (MathPage.side). */
+    @JvmField var otherCommas = 1f
+    /** Such a comma may reach a third of a line below the bar. */
+    @JvmField var commaDeep = 1f
+    /** A digit joined with its comma hanging through the bar is the numerator's too. */
+    @JvmField var digitCommaAcross = 1f
 
     /** Above 0: two dashes whose left ends start on one upright are the bars of an F (or E), not "=". */
     @JvmField var letterBars = 1f
@@ -1293,6 +1347,9 @@ object Tune {
 
     /** The dot of an i or j joins the stroke below it across at most this gap. */
     @JvmField var dotGap = 0.45f
+
+    /** The dot of an i over a stroke going on into the next letter ("in" in one stroke). */
+    @JvmField var joinedDot = 1f
 
     /** The degree of a root: its middle left of this part of the √, its bottom above this part of its height… */
     @JvmField var degreeRight = 0.3f

@@ -1372,7 +1372,9 @@ object MathPage {
             val overlap = min(a.right, b.right) - max(a.left, b.left)
             if (overlap < 0.55f * min(a.width, b.width)) continue
             if (min(a.width, b.width) < 0.45f * w) continue
-            if (gap < 0.1f * w || gap > 0.85f * w || gap < max(a.height, b.height) * 0.6f) {
+            // A tiny "=" (lines 3–5 px) has its lines farther apart than they are long.
+            val tiny = w < 6f && max(a.height, b.height) < 0.35f * w && gap <= 1.2f * w
+            if (gap < 0.1f * w || (gap > 0.85f * w && !tiny) || gap < max(a.height, b.height) * 0.6f) {
                 if (gap < w) trace?.invoke("  pair at ${a.cx.toInt()},${a.cy.toInt()}: gap $gap w $w heights ${a.height},${b.height}")
                 continue
             }
@@ -1621,7 +1623,19 @@ object MathPage {
                     // that line's own formula, not one in another column at the same height
                     c.cx in o.left - 10 * o.h..o.right + 10 * o.h
             }
-        }.toSet()
+        }.toSet() + if (Tune.otherCommas > 0f) cand.filter { c ->
+            // the decimal comma of a line above, hanging down into this one (218,6 over 2051,0)
+            max(c.width, c.height) < 0.5f * h && c.cy < eq.cy && otherLines.any { o ->
+                o.cy < eq.cy && abs(c.cy - o.cy) < 1.2f * o.h && c.cx in o.left - 10 * o.h..o.right + 10 * o.h &&
+                    listOf(-1, 1).all { side ->
+                        ink.any { m ->
+                            m !== c && abs(m.cy - o.cy) < 0.6f * o.h && m.height in 0.4f * o.h..1.3f * o.h &&
+                                c.top in m.bottom - 0.4f * m.height..m.bottom + 0.3f * o.h &&
+                                (if (side < 0) m.cx < c.left && c.left - m.right < 0.5f * o.h else m.cx > c.right && m.left - c.right < 0.6f * o.h)
+                        }
+                    }
+            }
+        } else emptyList()
         val chain = ArrayList<Ink>()
         var frontier = if (dir < 0) eq.left else eq.right
         // A long straight slanted line crossing the line is part of a drawing beside the formula
@@ -1656,7 +1670,9 @@ object MathPage {
                     (m.height > MathLayout.TALL * h && c.cy in m.top - 0.7f * h..m.bottom + 0.7f * h && c.cx in m.left - 0.3f * h..maxX &&
                         c !in otherLine && MathLayout.tallShape(MathLayout.Glyph(listOf(m)), h).let { it != null && it != '}' }) ||
                         (m.isDash && m.width > 0.45f * h && c.cx in m.left - 0.15f * h..m.right + 0.15f * h &&
-                            max(c.top - m.bottom, m.top - c.bottom) < 0.8f * h && c !in otherLine) ||
+                            max(c.top - m.bottom, m.top - c.bottom) < 0.8f * h && c !in otherLine &&
+                            // a root with its long bar holds what is under the bar, not the line below its foot
+                            (Tune.rootFoot <= 0f || m.height < 0.6f * h || c.top < m.bottom)) ||
                         // an exponent; not the foot of the line above (dense notes: its denominators)
                         (c.left in m.right - 0.3f * h..m.right + 0.8f * h && c.bottom in m.top - 0.5f * h..m.cy + 0.25f * h && c.height < 1.3f * h && c !in otherLine) ||
                         // the next or previous symbol of an exponent already taken (the − and 1 of ⁻¹)
@@ -1668,6 +1684,10 @@ object MathPage {
                 val between = !attached && c.height < 1.3f * h && c !in otherLine &&
                     members.any { c.cy in it.top..it.bottom && it.right <= c.left + 0.1f * h && c.left - it.right < 3 * h } &&
                     members.any { c.cy in it.top..it.bottom && it.left >= c.right - 0.1f * h && it.left - c.right < 1.5f * h }
+                // A minus right before a symbol taken, under a bar (−0,38 over −3,25): it signs it.
+                val leadingSign = !attached && !between && Tune.leadingSign > 0f && c.isDash && c.width < 1.2f * h && c !in otherLine &&
+                    members.any { m -> m.isDash && m.width > 1.5f * h && c.left >= m.left - 0.3f * h && c.right <= m.right && abs(c.cy - m.cy) < 1.5f * h } &&
+                    members.any { c.cy in it.top..it.bottom && it.left >= c.right - 0.1f * h && it.left - c.right < 0.8f * h && it.height < 1.3f * h }
                 // A decimal comma between two digits taken, hanging just under their foot
                 // (2446,59 in a denominator): small, below the line the band follows.
                 fun foot(m: Ink) = c.top in m.bottom - 0.4f * m.height..m.bottom + 0.3f * h
@@ -1693,7 +1713,7 @@ object MathPage {
                         m in chain && c.left >= m.left - 0.1f * h && c.right <= m.right + 0.3f * h && c.cy < m.top + 0.25f * m.height &&
                             touches(c, m, 0.12f * h)
                     }
-                if (attached || between || comma || touching) {
+                if (attached || between || comma || touching || leadingSign) {
                     members += c
                     grew = true
                 }
