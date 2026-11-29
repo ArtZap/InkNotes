@@ -2470,7 +2470,19 @@ class EditorController(
     /** Jumps to a search hit and highlights the found line. */
     fun showHit(hit: SearchHit) {
         val line = hit.line
-        if (line == null) goToPage(hit.pageIndex) else view?.flash(hit.pageIndex, line.box)
+        val said = hit.speech
+        when {
+            said != null -> {
+                goToPage(hit.pageIndex)
+                // The phrase is heard from its start, a little before (the word may begin early).
+                notebook.recordings.firstOrNull { it.file == said.file }?.let { rec ->
+                    play(rec, (said.atMs - SPEECH_LEAD_MS).coerceAtLeast(0))
+                    showStatus("«${said.text}»")
+                }
+            }
+            line == null -> goToPage(hit.pageIndex)
+            else -> view?.flash(hit.pageIndex, line.box)
+        }
     }
 
     fun searchHere(query: String, onResult: (List<SearchHit>) -> Unit) {
@@ -3345,6 +3357,7 @@ class EditorController(
 
         /** Playing from a mark starts this much before the writing. */
         private const val LISTEN_LEAD_MS = 2000L
+        private const val SPEECH_LEAD_MS = 300L
 
         /** Height of typed letters, page units (about 4 mm on A4). */
         private const val TEXT_SIZE = 20f

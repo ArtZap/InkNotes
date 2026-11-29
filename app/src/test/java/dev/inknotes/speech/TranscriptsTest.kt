@@ -56,6 +56,16 @@ class TranscriptsTest {
     }
 
     @Test
+    fun aPhraseOpensThePageWrittenThen() {
+        val marks = listOf("p1" to 10_000L, "p2" to 60_000L, "p3" to 120_000L)
+        assertEquals("p1", Transcripts.pageAt(5_000, marks))
+        assertEquals("p1", Transcripts.pageAt(59_999, marks))
+        assertEquals("p2", Transcripts.pageAt(60_000, marks))
+        assertEquals("p3", Transcripts.pageAt(500_000, marks))
+        assertEquals(null, Transcripts.pageAt(1, emptyList<Pair<String, Long>>()))
+    }
+
+    @Test
     fun soundGoesTo16kHzMono() {
         val rate = 44_100
         val tone = 440.0

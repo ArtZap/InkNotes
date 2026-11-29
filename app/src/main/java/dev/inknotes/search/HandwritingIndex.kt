@@ -35,8 +35,14 @@ import java.util.concurrent.TimeUnit
 /** A recognised line; [strokes]: which of the strokes given it was read from (not kept in the index). */
 class TextLine(val text: String, val alternatives: List<String>, val box: RectF, val strokes: List<Int> = emptyList())
 
-/** A search result: page [pageIndex] of [notebook]; [line] is null for a match in the title. */
-class SearchHit(val notebook: Notebook, val pageIndex: Int, val line: TextLine?)
+/**
+ * A search result: page [pageIndex] of [notebook]; [line] is null for a match in the title or in
+ * what was said ([speech]: a phrase of a lecture transcript, on the page written meanwhile).
+ */
+class SearchHit(val notebook: Notebook, val pageIndex: Int, val line: TextLine?, val speech: SpeechHit? = null)
+
+/** A phrase of recording [file], said [atMs] into it. */
+class SpeechHit(val file: String, val atMs: Long, val text: String)
 
 /**
  * Handwriting recognition (ML Kit Digital Ink, on device, Russian or English model downloaded once) and
@@ -231,9 +237,28 @@ class HandwritingIndex(
                         if (TextLines.matches(query, listOf(line.text) + line.alternatives)) hits += SearchHit(nb, index, line)
                     }
                 }
+                speechHits(nb, query, hits)
             }
         }
         main.post { onResult(hits) }
+    }
+
+    /** What was said in the notebook's lectures (transcripts), each on the page written then. */
+    private fun speechHits(nb: Notebook, query: String, hits: MutableList<SearchHit>) {
+        if (nb.recordings.isEmpty()) return
+        val transcripts = dev.inknotes.speech.Speech.transcripts(repo, nb.id)
+        if (transcripts.isEmpty()) return
+        var n = 0
+        for (rec in nb.recordings) {
+            val t = transcripts[rec.file] ?: continue
+            val marks = nb.audioMarks.filter { it.file == rec.file }.map { it.pageId to it.atMs }
+            for (p in t.phrases) {
+                if (!TextLines.matches(query, listOf(p.text))) continue
+                val page = dev.inknotes.speech.Transcripts.pageAt(p.startMs, marks)?.let { nb.pageIds.indexOf(it) }?.takeIf { it >= 0 } ?: 0
+                hits += SearchHit(nb, page, null, SpeechHit(rec.file, p.startMs, p.text))
+                if (++n >= MAX_SPEECH_HITS) return
+            }
+        }
     }
 
     // ------------------------------------------------------------ index thread
@@ -370,6 +395,8 @@ class HandwritingIndex(
 
     private companion object {
         const val SETTLE_MS = 1500L
+        /** Lecture phrases found in one notebook, at most. */
+        const val MAX_SPEECH_HITS = 50
         const val MAX_CANDIDATES = 3
         const val PRE_CONTEXT = 20
         const val STROKE_PAUSE_MS = 150L

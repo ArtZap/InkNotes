@@ -824,7 +824,7 @@ fun themeIcon(mode: ThemeMode) = when (mode) {
 private fun SearchPanel(c: EditorController) {
     var query by remember { mutableStateOf("") }
     var hits by remember { mutableStateOf<List<dev.inknotes.search.SearchHit>>(emptyList()) }
-    LaunchedEffect(query, c.handwriting.version) {
+    LaunchedEffect(query, c.handwriting.version, dev.inknotes.speech.Speech.version) {
         kotlinx.coroutines.delay(250)
         c.searchHere(query) { hits = it }
     }
@@ -847,7 +847,7 @@ private fun SearchPanel(c: EditorController) {
             SearchResults(hits, emptyText = tr("Ничего не найдено", "Nothing found"), showNotebook = false, onClick = c::showHit)
         } else if (c.handwriting.state == dev.inknotes.search.HandwritingIndex.State.Ready) {
             Text(
-                tr("Ищет по распознанному рукописному тексту. Нажмите на результат — строка подсветится на странице.", "Searches the recognised handwriting. Tap a result — the line lights up on the page."),
+                tr("Ищет по распознанному рукописному тексту и по тексту записей лекций. Нажмите на результат — строка подсветится на странице, а фраза лекции зазвучит.", "Searches the recognised handwriting and the text of lecture recordings. Tap a result: the line lights up on the page, a lecture phrase is played."),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 13.sp,
                 modifier = Modifier.padding(top = 8.dp),
