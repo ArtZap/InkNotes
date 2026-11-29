@@ -45,6 +45,12 @@ private class Topic(val title: String, val entries: List<Pair<String, String>>)
 
 private val TOPICS = listOf(
     Topic(
+        tr("Новое в 0.94", "What's new in 0.94"),
+        listOf(
+            tr("Круг и овал", "Circle and ellipse") to tr("Круг и овал из фигуры двигаются и меняют размер целиком: на них больше нет точек-ручек по краю, а копия, положенная рядом, не прилипает к оригиналу. Новый круг записывается меньшим числом точек.", "A circle or ellipse made from a shape moves and resizes as a whole: no more handle points along its edge, and a copy laid next to it no longer sticks to the original. A new circle is stored with fewer points."),
+        ),
+    ),
+    Topic(
         tr("Новое в 0.93", "What's new in 0.93"),
         listOf(
             tr("Лист при экспорте", "Sheet for export") to tr("В окне «Экспорт» — «Лист: светлый / тёмный». Базовые цвета ручек встают на свои места в палитре выбранного листа (белая ручка тёмного листа — чёрная на светлом), добавленные цвета не меняются. Печать — всегда на светлом листе.", "The Export window has “Sheet: light / dark”. The starting pen colours take their places in the chosen sheet's palette (the dark sheet's white pen is black on a light one); colours you added stay as they are. Printing is always on a light sheet."),

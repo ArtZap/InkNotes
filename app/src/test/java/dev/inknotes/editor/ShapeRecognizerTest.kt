@@ -254,4 +254,25 @@ class ShapeRecognizerTest {
         assertEquals(420f, ys.max(), 10f)
         assertEquals(300f, (xs.min() + xs.max()) / 2, 10f)
     }
+
+    private fun ring(shape: ShapeRecognizer.Shape) = shape.paths[0].flatMap { listOf(it.x, it.y) }.toFloatArray()
+
+    @Test
+    fun aCircleAndAnEllipseAreRoundAndPolygonsAreNot() {
+        val circle = ShapeRecognizer.recognize(scribble(*Array(41) { k -> P(200 + 60 * cos(2 * PI * k / 40).toFloat(), 200 + 60 * sin(2 * PI * k / 40).toFloat()) }, jitter = 1f))!!
+        assertEquals(Kind.CIRCLE, circle.kind)
+        assertTrue(ShapeRecognizer.round(ring(circle)))
+        val ellipse = ShapeRecognizer.recognize(scribble(*Array(41) { k -> P(200 + 90 * cos(2 * PI * k / 40).toFloat(), 200 + 35 * sin(2 * PI * k / 40).toFloat()) }, jitter = 1f))!!
+        assertEquals(Kind.ELLIPSE, ellipse.kind)
+        assertTrue(ShapeRecognizer.round(ring(ellipse)))
+        // Corners a small circle keeps after simplifying (every 30°).
+        assertTrue(ShapeRecognizer.round(FloatArray(26) { i -> val a = 2 * PI * (i / 2 % 12) / 12; if (i % 2 == 0) (20 * cos(a)).toFloat() else (20 * sin(a)).toFloat() }))
+        fun polygon(n: Int, step: Int = 1) = FloatArray((n + 1) * 2) { i -> val a = 2 * PI * ((i / 2 * step) % n) / n; if (i % 2 == 0) (50 * cos(a)).toFloat() else (50 * sin(a)).toFloat() }
+        for (n in 3..8) assertTrue("$n-gon", !ShapeRecognizer.round(polygon(n)))
+        // A star: corners turning both ways.
+        val star = FloatArray(22) { i -> val k = i / 2 % 10; val r = if (k % 2 == 0) 50.0 else 20.0; val a = 2 * PI * k / 10; if (i % 2 == 0) (r * cos(a)).toFloat() else (r * sin(a)).toFloat() }
+        assertTrue(!ShapeRecognizer.round(star))
+        // Open: not round.
+        assertTrue(!ShapeRecognizer.round(polygon(12).copyOf(24)))
+    }
 }

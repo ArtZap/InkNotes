@@ -33,6 +33,10 @@ object ShapeRecognizer {
     private const val ARC_MAX_SWEEP = 5.9f // ~340°
     private const val LEVEL_TOLERANCE = 0.07f // ~4°
 
+    /** More corners than an octagon, each turning under ~43° (an octagon turns 45°). */
+    private const val ROUND_MIN_CORNERS = 9
+    private const val ROUND_MAX_TURN = 0.75f
+
     /**
      * A shape of straight pieces turned a little so its longest side lies at a multiple of
      * 15° (level, upright, 45°…) when it was drawn within a few degrees of one; round shapes
@@ -60,6 +64,32 @@ object ShapeRecognizer {
         val sn = sin(turn)
         fun turned(p: P) = P(cx + (p.x - cx) * c - (p.y - cy) * sn, cy + (p.x - cx) * sn + (p.y - cy) * c)
         return Shape(shape.kind, shape.paths.map { it.map(::turned) })
+    }
+
+    /**
+     * A closed line of many corners, all turning the same way and gently (a circle or an
+     * ellipse the app drew), not a polygon: it is moved and resized whole, without a handle
+     * at every corner and nothing snaps to its corners.
+     */
+    fun round(pl: FloatArray): Boolean {
+        val m = pl.size / 2
+        if (m < ROUND_MIN_CORNERS + 1 || hypot(pl[0] - pl[pl.size - 2], pl[1] - pl[pl.size - 1]) >= 0.5f) return false
+        val corners = m - 1
+        var sign = 0f
+        for (k in 0 until corners) {
+            val a = (k + corners - 1) % corners
+            val c = (k + 1) % corners
+            val t = wrap(
+                atan2(pl[2 * c + 1] - pl[2 * k + 1], pl[2 * c] - pl[2 * k]) -
+                    atan2(pl[2 * k + 1] - pl[2 * a + 1], pl[2 * k] - pl[2 * a]),
+            )
+            if (abs(t) > ROUND_MAX_TURN) return false
+            if (abs(t) < 1e-4f) continue
+            val sg = kotlin.math.sign(t)
+            if (sign != 0f && sg != sign) return false
+            sign = sg
+        }
+        return true
     }
 
     fun recognize(input: List<P>): Shape? {
