@@ -177,7 +177,11 @@ object MathLayout {
             // Not the body of a 5 and its own bar, level with a long low √ beside them (325²).
             val fiveBar = Tune.rootNotBar > 0f && (cap(a, b, h) || cap(b, a, h))
             if (!fiveBar && bars.any { bar ->
-                    bar.cy > min(a.bottom, b.bottom) - 0.05f * h && bar.cy < max(a.top, b.top) + 0.05f * h &&
+                    (
+                        (bar.cy > min(a.bottom, b.bottom) - 0.05f * h && bar.cy < max(a.top, b.top) + 0.05f * h) ||
+                            // a comma of the numerator just touching the bar, a digit of the denominator under it
+                            (Tune.barBetween > 0f && bar.cy > min(a.cy, b.cy) && bar.cy < max(a.cy, b.cy) && bar.width > 2f * h)
+                        ) &&
                         bar.left < a.right && bar.right > a.left && bar.left < b.right && bar.right > b.left
                 }
             ) continue
@@ -694,8 +698,10 @@ object MathLayout {
                         nx.box.left - b.right < 0.6f * h && nx.box.top < b.top
                     ) Level.BASE else lv
                 }
-                    afterComma = r0 != null && !refStructure && level == Level.BASE && b.height < max(0.45f, Tune.longCommaSize) * r0.height &&
-                    b.width < 0.8f * max(b.height, 0.5f * b.width + 0.01f) && b.top > r0.top + 0.6f * r0.height && b.left > r0.cx
+                    afterComma = r0 != null && !refStructure && level == Level.BASE && b.width < 0.8f * max(b.height, 0.5f * b.width + 0.01f) && b.left > r0.cx &&
+                    ((b.height < max(0.45f, Tune.longCommaSize) * r0.height && b.top > r0.top + 0.6f * r0.height) ||
+                        // a comma wholly under the digit's foot (31,63)
+                        (Tune.commaLow > 0f && b.height < 0.65f * r0.height && b.top > r0.bottom - 0.1f * r0.height))
                 // A short dash is a minus, not a dot (the − of f⁻¹ read f·1).
                 val tiny = max(b.width, b.height) < 0.22f * h && !(Tune.shortMinus > 0f && b.width >= 3f * max(b.height, 0.5f) && b.width >= Tune.shortMinus * h)
                 val r = ref
@@ -1277,6 +1283,10 @@ object Tune {
 
     /** Above 0: a small stroke begun above a fraction bar and hanging across it is the numerator's (its comma). */
     @JvmField var commaAcross = 1f
+    /** A comma seen under a run puts first the reading that has it (MathPage.holeTexts). */
+    @JvmField var commaSeen = 1f
+    /** Strokes whose middles are on the two sides of a long fraction bar are not one symbol. */
+    @JvmField var barBetween = 1f
     /** A flat stroke going up and down three times or more is no minus. */
     @JvmField var wavyNotMinus = 1f
     /** A tall bracket may begin with a hook up to a fifth of its height. */

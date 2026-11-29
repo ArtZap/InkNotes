@@ -948,9 +948,26 @@ object MathPage {
         return out
     }
 
+    /** A small tick under the foot of the digits around it, with digits on both sides: a decimal comma. */
+    private fun hasComma(strokes: List<Ink>, h: Float): Boolean {
+        val big = strokes.filter { it.height > 0.5f * h }
+        if (big.size < 2) return false
+        val foot = big.map { it.bottom }.sorted()[big.size / 2]
+        return strokes.any { c ->
+            max(c.width, c.height) < 0.45f * h && c.width < 0.8f * c.height + 1f && c.top > foot - 0.25f * h && c.bottom > foot + 0.05f * h &&
+                big.any { it.right <= c.left + 0.2f * h } && big.any { it.left >= c.right - 0.2f * h }
+        }
+    }
+
     /** The texts a run is read as, best first, for [readings]; empty when the reader saw nothing. */
     private fun holeTexts(hole: Piece.Hole, reader: RunReader, prefer: Prefer, known: (String) -> Boolean): List<String> {
-        val texts = reader.read(hole.strokes, hole.h).map(MathText::normalize).filter { it.isNotEmpty() }.map(::digitIndex)
+        val read = reader.read(hole.strokes, hole.h).map(MathText::normalize).filter { it.isNotEmpty() }.map(::digitIndex)
+        // A comma drawn between digits, under their foot, that the first reading left out
+        // (2446,59 read 244659 first): the next reading with it goes first.
+        val texts = if (Tune.commaSeen > 0f && read.size > 1 && read[0].none { it == ',' || it == '.' } && hasComma(hole.strokes, hole.h)) {
+            val withIt = read.take(3).firstOrNull { t -> Regex("\\d[,.]\\d").containsMatchIn(t) && t.filter { it.isDigit() } == read[0].filter { it.isDigit() } }
+            if (withIt != null) listOf(withIt) + (read - withIt) else read
+        } else read
         // A lone upright read as l or I is a 1 nine times in ten (CROHME, read by ML Kit on
         // the emulator: l 47 of 51, I 33 of 38), so 1 is tried first; not when the page has
         // that letter already (l = 2 м above: the length).
@@ -1438,7 +1455,7 @@ object MathPage {
      */
     private fun letterBars(a: Ink, b: Ink, ink: List<Ink>): Boolean {
         val gap = b.cy - a.cy
-        val tol = max(0.2f * max(a.width, b.width), 1.5f)
+        val tol = max(0.2f * max(a.width, b.width), 2f)
         fun near(o: Ink, x: Float, y: Float) = o.xs.indices.any { k -> abs(o.xs[k] - x) < tol && abs(o.ys[k] - y) < tol }
         fun leftEnd(d: Ink): Pair<Float, Float> = d.xs.indices.minBy { d.xs[it] }.let { d.xs[it] to d.ys[it] }
         val (ax, ay) = leftEnd(a)
@@ -1617,6 +1634,26 @@ object MathPage {
         // Strokes of another formula line just above or below (dense notes, the lines of a
         // system) are not attached, even when a long tail (of a y) reaches into this line.
         val otherLines = eqs.filter { it !== eq && abs(it.cy - eq.cy) > 0.8f * h && abs(it.left - eq.left) < 15 * h }
+        fun above(r: Ink) = r.bottom < eq.cy - 0.8f * h && r.height in 0.4f * h..1.4f * h
+        fun gapUnder(r: Ink) = cand.any { u -> u !== r && u.height >= 0.4f * h && min(u.right, r.right) - max(u.left, r.left) > 0f && u.top in r.bottom + 0.2f * h..r.bottom + 1.2f * h }
+        // a fraction's bar under them makes them its numerator
+        // (nearer than the symbols under them: a bar under those is theirs)
+        fun barUnder(r: Ink): Boolean {
+            val below = cand.filter { u -> u !== r && !u.isDash && u.height >= 0.4f * h && min(u.right, r.right) - max(u.left, r.left) > 0f && u.top > r.bottom }.minOfOrNull { it.top } ?: Float.MAX_VALUE
+            return ink.any { u -> u.isDash && u.width > 0.5f * h && u.left < r.right && u.right > r.left && u.cy > r.bottom - 0.1f * h && u.cy < r.bottom + 1.5f * h && u.cy < below }
+        }
+        // Strokes that could be such digits: just over the side, within its reach.
+        val upper = if (Tune.otherCommas > 0f && cand.isNotEmpty()) {
+            val l = cand.minOf { it.left } - 6f * h
+            val r = cand.maxOf { it.right } + 6f * h
+            ink.filter { it.bottom < eq.cy - 0.8f * h && it.top > eq.cy - 6f * h && it.right > l && it.left < r }
+        } else emptyList()
+        val rowMemo = HashMap<Ink, Boolean>()
+        fun rowAbove(c: Ink): Boolean = rowMemo.getOrPut(c) {
+            if (!above(c) || c.height < 0.5f * h) return@getOrPut false
+            val row = upper.filter { r -> above(r) && abs(r.cy - c.cy) < 0.4f * h && abs(r.cx - c.cx) < 3f * h }
+            row.size >= 3 && row.count(::gapUnder) >= 2 && row.none(::barUnder) && row.none { r -> cand.any { u -> u !== r && u !in row && min(u.right, r.right) - max(u.left, r.left) > 0f && u.top in r.bottom - 0.3f * h..r.bottom + 0.2f * h } }
+        }
         val otherLine = cand.filter { c ->
             otherLines.any { o ->
                 abs(c.cy - o.cy) < 0.9f * o.h && abs(c.cy - o.cy) < abs(c.cy - eq.cy) - 0.3f * h &&
@@ -1634,7 +1671,22 @@ object MathPage {
                                 (if (side < 0) m.cx < c.left && c.left - m.right < 0.5f * o.h else m.cx > c.right && m.left - c.right < 0.6f * o.h)
                         }
                     }
-            }
+            } || (Tune.otherCommas > 0f && c.top < eq.cy - 0.3f * h &&
+                // or of digits above the side's reach (a denominator over this line): between two of them, at their feet
+                listOf(-1, 1).all { side ->
+                    ink.any { m ->
+                        m !== c && m.bottom < eq.cy - 0.8f * h && c.bottom < eq.cy - 0.6f * h && m.height in 0.5f * h..1.4f * h && m.bottom < c.top + 0.15f * h &&
+                            c.top in m.bottom - 0.4f * m.height..m.bottom + 0.3f * h &&
+                            (if (side < 0) m.cx < c.left && c.left - m.right < 0.5f * h else m.cx > c.right && m.left - c.right < 0.6f * h)
+                    }
+                } ||
+                // or a small part (the bar of a crossed 7) inside a digit wholly above the side
+                (max(c.width, c.height) < 0.6f * h && c.bottom < eq.cy - 0.6f * h && upper.any { m ->
+                    m !== c && rowAbove(m) &&
+                        c.left > m.left - 0.15f * h && c.right < m.right + 0.15f * h && c.top > m.top - 0.15f * h && c.bottom < m.bottom + 0.15f * h
+                }) ||
+                // or a digit of a row of them wholly above the side, with a gap under it (160,79 over 2446,59)
+                rowAbove(c))
         } else emptyList()
         val chain = ArrayList<Ink>()
         var frontier = if (dir < 0) eq.left else eq.right
@@ -1690,7 +1742,9 @@ object MathPage {
                     members.any { c.cy in it.top..it.bottom && it.left >= c.right - 0.1f * h && it.left - c.right < 0.8f * h && it.height < 1.3f * h }
                 // A decimal comma between two digits taken, hanging just under their foot
                 // (2446,59 in a denominator): small, below the line the band follows.
-                fun foot(m: Ink) = c.top in m.bottom - 0.4f * m.height..m.bottom + 0.3f * h
+                // (the dot of ! right under its stem is no comma)
+                val bangDot by lazy { ink.any { u -> u !== c && u.width < 0.3f * h && u.height > 0.5f * h && c.cx in u.left - 0.1f * h..u.right + 0.1f * h && u.bottom in c.top - 0.6f * h..c.top + 0.05f * h } }
+                fun foot(m: Ink) = c.top in m.bottom - 0.4f * m.height..m.bottom + (if (Tune.commaLow > 0f && !bangDot) 0.4f else 0.3f) * h
                 val small = max(c.width, c.height) < 0.4f * h
                 val before = members.filter { foot(it) && it.right <= c.left + 0.15f * h && c.left - it.right < 0.5f * h }
                 val after = members.filter { foot(it) && it.left >= c.right - 0.15f * h && it.left - c.right < 0.6f * h }
