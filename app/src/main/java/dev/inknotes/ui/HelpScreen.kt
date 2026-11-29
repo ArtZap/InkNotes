@@ -45,6 +45,15 @@ private class Topic(val title: String, val entries: List<Pair<String, String>>)
 
 private val TOPICS = listOf(
     Topic(
+        tr("Новое в 0.92", "What's new in 0.92"),
+        listOf(
+            tr("Сохранность", "Safety of your notes") to tr("Если страница или тетрадь не записалась (нет места), приложение говорит об этом и повторяет запись. Открытая вкладка больше не возвращает старое название, обложку или папку. Запись звука, страница, слой и тетрадь из корзины удаляются только после вопроса. Повреждённый файл расшифровок или повторений карточек откладывается, а не стирается.", "If a page or notebook could not be written (no space), the app says so and tries again. An open tab no longer brings back an old title, cover or folder. A recording, a page, a layer and a notebook in the trash are deleted only after a question. A damaged file of transcripts or card reviews is put aside, not erased."),
+            tr("Экспорт из тёмной темы", "Export from the dark theme") to tr("PDF, PNG и печать из тёмной темы — на тёмном листе, как на экране: светлые чернила тёмной палитры больше не пропадают на белом.", "PDF, PNG and print from the dark theme go on the dark paper, as on the screen: the light ink of the dark palette no longer vanishes on white."),
+            tr("Синхронизация", "Sync") to tr("Отчёт говорит, какие открытые тетради пропущены. Сбой одной тетради не останавливает остальные, а конфликт больше не плодит копии.", "The report says which open notebooks were skipped. One notebook failing does not stop the others, and a conflict no longer makes copy after copy."),
+            tr("Формулы и лекции", "Formulas and lectures") to tr("Суммы и пределы не зависают и не дают ложных ответов (Σ(−1)ᵏ, sin 2πx на бесконечности). «Стоп» расшифровки срабатывает сразу, а «Продолжить» помнит язык.", "Sums and limits no longer hang or give false answers (Σ(−1)ᵏ, sin 2πx at infinity). Transcription “Stop” works at once, and “Continue” keeps the language."),
+        ),
+    ),
+    Topic(
         tr("Новое в 0.91", "What's new in 0.91"),
         listOf(
             tr("Суммы и пределы", "Sums and limits") to tr("В калькуляторе формул (вкладка с интегралами) считаются суммы Σ, произведения Π и пределы lim: Σ k² от 1 до 10 = 385, Σ 1/k² до ∞ ≈ 1,64493, lim sin x / x при x → 0 = 1, односторонние пределы, ∞. Если ряд расходится или предел слева и справа разный, ответа нет — так и сказано.", "The formula calculator (the integrals tab) computes sums Σ, products Π and limits lim: Σ k² from 1 to 10 = 385, Σ 1/k² to ∞ ≈ 1.64493, lim sin x / x as x → 0 = 1, one-sided limits, ∞. When a series diverges or the limits from the two sides differ, there is no answer, and it says so."),

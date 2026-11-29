@@ -48,7 +48,8 @@ fun TocDialog(c: EditorController, onDismiss: () -> Unit) {
                 )
             } else {
                 LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                    items(toc) { b ->
+                    // An entry of a page deleted meanwhile is not shown (its number would be 0).
+                    items(toc.filter { it.pageId in c.notebook.pageIds }) { b ->
                         val page = c.notebook.pageIds.indexOf(b.pageId)
                         Row(
                             Modifier.fillMaxWidth().clickable {
@@ -131,7 +132,7 @@ fun LinkDialog(c: EditorController, onDismiss: () -> Unit) {
                 if (c.notebook.toc.isNotEmpty()) {
                     Text(tr("Или раздел оглавления:", "Or a contents entry:"), style = MaterialTheme.typography.labelLarge)
                     LazyColumn(Modifier.heightIn(max = 260.dp)) {
-                        items(c.notebook.toc) { b ->
+                        items(c.notebook.toc.filter { it.pageId in c.notebook.pageIds }) { b ->
                             val page = c.notebook.pageIds.indexOf(b.pageId)
                             Row(
                                 Modifier.fillMaxWidth().clickable {

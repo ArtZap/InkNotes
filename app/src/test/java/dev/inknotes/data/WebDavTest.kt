@@ -47,6 +47,14 @@ class WebDavTest {
         // A public name made to look like a home address is not one.
         assertEquals(true, insecure("http://192.168.1.1.example.com/dav"))
         assertEquals(true, insecure("http://10.0.0.1.evil.com"))
+        // A fragment or a backslash is not part of the host the client connects to.
+        assertEquals(true, insecure("http://evil.com#.local"))
+        assertEquals(true, insecure("http://evil.com\\.local/dav"))
+        assertEquals(true, insecure("http://evil.com?x=.local"))
+        assertEquals(true, insecure("ftp://192.168.1.2"))
+        assertEquals(false, insecure("http://192.168.1.2:8080/dav"))
+        assertEquals(false, insecure("http://me@nas.local/dav"))
+        assertEquals(false, insecure("http://localhost:5005"))
     }
 
     @Test

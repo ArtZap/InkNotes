@@ -88,7 +88,9 @@ data class WebDavAccount(val url: String, val user: String, val password: String
         get() {
             val u = url.trim().lowercase()
             if (u.startsWith("https://")) return false
-            val host = u.removePrefix("http://").substringBefore('/').substringBefore('?').substringAfterLast('@').substringBefore(':')
+            // The host as the HTTP client will see it: not cut by hand, which "evil.com#.local"
+            // or "evil.com\\.local" fooled. An address that does not parse is not trusted.
+            val host = runCatching { java.net.URI(u).takeIf { it.scheme == "http" }?.host }.getOrNull()?.trimEnd('.') ?: return true
             // An address of four numbers only (192.168.1.1, not 192.168.1.1.example.com).
             val split = host.split('.')
             val parts = split.mapNotNull { it.toIntOrNull()?.takeIf { n -> n in 0..255 } }

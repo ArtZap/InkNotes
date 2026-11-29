@@ -19,6 +19,8 @@ class Backup(private val context: Context, private val repo: NotebookRepository,
     sealed interface Result {
         data object Done : Result
         data object Skipped : Result
+        /** Written, but without [missing] notebooks that cannot be read now (said, not hidden). */
+        class Partial(val missing: Int) : Result
         class Failed(val reason: String) : Result
     }
 
@@ -122,7 +124,8 @@ class Backup(private val context: Context, private val repo: NotebookRepository,
                     prefs.lastBackupAt = now
                     prune(tree)
                     running.set(false)
-                    done(Result.Done)
+                    val missing = repo.unlisted.size
+                    done(if (missing == 0) Result.Done else Result.Partial(missing))
                   } catch (e: Throwable) {
                     failed(e)
                   }

@@ -54,6 +54,13 @@ class SyncPlanTest {
     }
 
     @Test
+    fun aConflictWhoseCopyCameDownIsNotCopiedAgain() {
+        // Their side taken (a copy here), ours not sent yet: next time ours goes up, no new copy.
+        val s = mapOf("a" to Synced("f", -1, 4))
+        assertEquals(listOf(Action.Upload("a", "f")), plan(listOf(Local("a", "A", 20)), listOf(Remote("f", "a", 4, 30)), s))
+    }
+
+    @Test
     fun openNotebooksAreNotReplacedButStillGoUp() {
         val s = mapOf("a" to Synced("f", 10, 3))
         assertEquals(emptyList<Action>(), plan(listOf(Local("a", "A", 10)), listOf(Remote("f", "a", 4, 30)), s, busy = setOf("a")))

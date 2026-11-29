@@ -46,11 +46,12 @@ object PdfExporter {
         nb: Notebook,
         out: OutputStream,
         pages: List<Int> = nb.pageIds.indices.toList(),
+        dark: Boolean = false,
         onProgress: (done: Int, total: Int) -> Unit,
     ): List<Int> {
         val doc = PdfDocument()
         try {
-            val missing = write(repo, nb, doc, pages, onProgress)
+            val missing = write(repo, nb, doc, pages, dark, onProgress)
             doc.writeTo(out)
             return missing
         } finally {
@@ -70,16 +71,20 @@ object PdfExporter {
         return (ref?.outerWidth ?: (size.widthMm / Notebook.MM_PER_POINT)) to (ref?.outerHeight ?: (size.heightMm / Notebook.MM_PER_POINT))
     }
 
-    private fun renderer(repo: NotebookRepository, nb: Notebook) = PageRenderer().apply {
-        dark = false
-        paper = nb.light
+    /**
+     * The paper of the theme it is exported from: ink of the dark paper's palette is light and
+     * would vanish on white (colours are never changed to suit a paper, decision 6).
+     */
+    private fun renderer(repo: NotebookRepository, nb: Notebook, dark: Boolean) = PageRenderer().apply {
+        this.dark = dark
+        paper = if (dark) nb.dark else nb.light
         softGlow = false
         fillLayers = false
-        photo = nb.light.photo?.let { repo.loadPhoto(nb, it) }
+        photo = paper.photo?.let { repo.loadPhoto(nb, it) }
     }
 
-    private fun write(repo: NotebookRepository, nb: Notebook, doc: PdfDocument, pages: List<Int>, onProgress: (done: Int, total: Int) -> Unit): List<Int> {
-        val renderer = renderer(repo, nb)
+    private fun write(repo: NotebookRepository, nb: Notebook, doc: PdfDocument, pages: List<Int>, dark: Boolean, onProgress: (done: Int, total: Int) -> Unit): List<Int> {
+        val renderer = renderer(repo, nb, dark)
         val density = pdfPageDensity(pages.count { nb.pdfPages.containsKey(nb.pageIds[it]) })
         val missing = ArrayList<Int>()
         PdfPages(repo).use { pdfPages ->
@@ -100,7 +105,7 @@ object PdfExporter {
      * Page [index] as a PNG picture, about 180 dpi (at most [PNG_MAX_SIDE] pixels on a side).
      * False if the page could not be read fully (see [export]).
      */
-    fun writePng(repo: NotebookRepository, nb: Notebook, index: Int, out: OutputStream): Boolean {
+    fun writePng(repo: NotebookRepository, nb: Notebook, index: Int, out: OutputStream, dark: Boolean = false): Boolean {
         val (widthPt, heightPt) = pagePoints(nb, index)
         var density = PNG_DENSITY
         val longest = max(widthPt, heightPt) * density
@@ -108,10 +113,10 @@ object PdfExporter {
         val bitmap = Bitmap.createBitmap(max(1, (widthPt * density).roundToInt()), max(1, (heightPt * density).roundToInt()), Bitmap.Config.ARGB_8888)
         try {
             val canvas = Canvas(bitmap)
-            canvas.drawColor(android.graphics.Color.WHITE)
+            canvas.drawColor(if (dark) android.graphics.Color.BLACK else android.graphics.Color.WHITE)
             val k = bitmap.width / nb.pageWidthUnits(nb.pageIds[index])
             val complete = PdfPages(repo).use { pdfPages ->
-                drawPage(repo, nb, index, canvas, renderer(repo, nb), pdfPages, k, detail = 1f, pdfWidthPx = bitmap.width)
+                drawPage(repo, nb, index, canvas, renderer(repo, nb, dark), pdfPages, k, detail = 1f, pdfWidthPx = bitmap.width)
             }
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
             return complete

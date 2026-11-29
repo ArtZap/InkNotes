@@ -93,8 +93,18 @@ fun RecordingsDialog(c: EditorController, onRecord: () -> Unit, onDismiss: () ->
     val context = LocalContext.current
     var asking by remember { mutableStateOf<Recording?>(null) }
     var showing by remember { mutableStateOf<Recording?>(null) }
-    asking?.let { rec -> TranscribeDialog(rec, onStart = { m -> c.transcribe(context, rec, m) }, onDismiss = { asking = null }) }
+    asking?.let { rec -> TranscribeDialog(rec, c.transcripts[rec.file]?.lang, onStart = { m -> c.transcribe(context, rec, m) }, onDismiss = { asking = null }) }
     showing?.let { rec -> TranscriptDialog(c, rec, onDismiss = { showing = null }) }
+    var deleting by remember { mutableStateOf<Recording?>(null) }
+    deleting?.let { rec ->
+        ConfirmDialog(
+            title = tr("Удалить запись?", "Delete the recording?"),
+            text = tr("Запись ${clock(rec.durationMs)} от ${dates.format(java.util.Date(rec.startedAt))} и её текст будут удалены навсегда, вместе с привязкой к написанному. Отменить нельзя.", "The ${clock(rec.durationMs)} recording of ${dates.format(java.util.Date(rec.startedAt))} and its text are deleted for good, with its links to the writing. This cannot be undone."),
+            action = tr("Удалить", "Delete"),
+            onConfirm = { c.deleteRecording(rec) },
+            onDismiss = { deleting = null },
+        )
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(tr("Записи звука", "Sound recordings")) },
@@ -128,7 +138,7 @@ fun RecordingsDialog(c: EditorController, onRecord: () -> Unit, onDismiss: () ->
                                     )
                                 }
                                 TextButton(onClick = { c.play(rec) }) { Text("▶") }
-                                TextButton(onClick = { c.deleteRecording(rec) }) { Text("✕", color = MaterialTheme.colorScheme.error) }
+                                TextButton(onClick = { deleting = rec }) { Text("✕", color = MaterialTheme.colorScheme.error) }
                             }
                             TranscriptRow(c, rec, onAsk = { asking = rec }, onShow = { showing = rec })
                           }
@@ -185,9 +195,10 @@ private fun TranscriptRow(c: EditorController, rec: Recording, onAsk: () -> Unit
 
 /** Which language, and what downloading the model means, before the first transcript. */
 @Composable
-private fun TranscribeDialog(rec: Recording, onStart: (Speech.Model) -> Unit, onDismiss: () -> Unit) {
+private fun TranscribeDialog(rec: Recording, begunIn: String?, onStart: (Speech.Model) -> Unit, onDismiss: () -> Unit) {
     val context = LocalContext.current
-    var model by remember { mutableStateOf(if (dev.inknotes.data.Lang.english) Speech.Model.EN else Speech.Model.RU) }
+    // Going on with one begun: its language (another one starts it again from the beginning).
+    var model by remember { mutableStateOf(begunIn?.let { Speech.Model.of(it) } ?: if (dev.inknotes.data.Lang.english) Speech.Model.EN else Speech.Model.RU) }
     val ready = Speech.version.let { Speech.installed(context, model) }
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -208,6 +219,13 @@ private fun TranscribeDialog(rec: Recording, onStart: (Speech.Model) -> Unit, on
                         )
                     }
                 }
+                if (begunIn != null && begunIn != model.lang) {
+                    Text(
+                        tr("Начато на другом языке: расшифровка пойдёт заново, с начала записи.", "Begun in another language: transcribing starts again, from the beginning."),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
                 if (!ready) {
                     Text(
                         tr(
@@ -220,8 +238,8 @@ private fun TranscribeDialog(rec: Recording, onStart: (Speech.Model) -> Unit, on
                 }
                 Text(
                     tr(
-                        "Расшифровка может идти долго — сравнимо с длиной записи. Если закрыть приложение, она продолжится с того же места.",
-                        "Transcribing may take long, comparable to the length of the recording. If the app is closed, it goes on from the same place.",
+                        "Расшифровка может идти долго — сравнимо с длиной записи. Если закрыть приложение, «Продолжить» начнёт с того же места.",
+                        "Transcribing may take long, comparable to the length of the recording. If the app is closed, “Continue” goes on from the same place.",
                     ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,

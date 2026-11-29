@@ -180,6 +180,14 @@ object Algebra {
     fun mul(factors: List<Expr>): Expr {
         val flat = ArrayList<Expr>()
         for (f in factors) if (f is Mul) flat += f.factors else flat += f
+        // Matrices do not commute: A·B·A is not A²·B, and 0·A is a matrix of zeros, not 0. Only
+        // the numbers are put together; the rest keeps its order.
+        if (flat.any { it is Expr.Mat }) {
+            val k = flat.filterIsInstance<Num>().fold(1.0) { a, n -> a * n.v }
+            val rest = flat.filter { it !is Num }
+            val out = if (k == 1.0) rest else listOf(Num(k)) + rest
+            return if (out.size == 1) out[0] else Mul(out)
+        }
         var c = 1.0
         val bases = LinkedHashMap<String, Pair<Expr, MutableList<Expr>>>()
         for (f in flat) {

@@ -69,6 +69,13 @@ class PageDocument(val pageId: String, initial: PageContent) {
     /** A new edit anywhere in the notebook invalidates redo on every page. */
     fun clearRedo() = redoStack.clear()
 
+    /** Undo and redo forgotten: what they hold no longer means the same (layers renumbered). */
+    fun clearHistory() {
+        commitSession()
+        undoStack.clear()
+        redoStack.clear()
+    }
+
     fun edit(strokes: List<PageStroke> = this.strokes, fills: List<PageFill> = this.fills, images: List<PageImage> = this.images) {
         beginSession()
         set(strokes, fills, images)

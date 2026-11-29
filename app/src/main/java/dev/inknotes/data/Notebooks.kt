@@ -207,6 +207,11 @@ data class Notebook(
 
     fun coverColor(): Int = cover ?: DEFAULT_COVERS[(id.hashCode() and 0x7fffffff) % DEFAULT_COVERS.size]
 
+    /** This notebook with what the library sets taken from [lib]: title, cover, folder, favourite. */
+    fun withLibraryOf(lib: Notebook): Notebook =
+        if (title == lib.title && cover == lib.cover && coverArt == lib.coverArt && plasticKind == lib.plasticKind && folder == lib.folder && favorite == lib.favorite) this
+        else copy(title = lib.title, cover = lib.cover, coverArt = lib.coverArt, plasticKind = lib.plasticKind, folder = lib.folder, favorite = lib.favorite)
+
     companion object {
         val MAIN_LAYER: String get() = tr("Основной", "Main")
         const val PAGE_UNITS = 1000f
@@ -534,16 +539,34 @@ class NotebookRepository(filesDir: File) {
     }
 
     fun rename(nb: Notebook, title: String): Notebook =
-        nb.copy(title = title, updatedAt = System.currentTimeMillis()).also(::writeMeta)
+        libraryEdit(nb) { it.copy(title = title, updatedAt = System.currentTimeMillis()) }
 
     fun setCover(nb: Notebook, color: Int): Notebook =
-        nb.copy(cover = color or 0xFF000000.toInt(), updatedAt = System.currentTimeMillis()).also(::writeMeta)
+        libraryEdit(nb) { it.copy(cover = color or 0xFF000000.toInt(), updatedAt = System.currentTimeMillis()) }
 
     fun setCoverArt(nb: Notebook, art: Int?): Notebook =
-        nb.copy(coverArt = art?.takeIf { it in 0 until COVER_ARTS }, updatedAt = System.currentTimeMillis()).also(::writeMeta)
+        libraryEdit(nb) { it.copy(coverArt = art?.takeIf { a -> a in 0 until COVER_ARTS }, updatedAt = System.currentTimeMillis()) }
 
     fun setPlasticKind(nb: Notebook, kind: Int?): Notebook =
-        nb.copy(plasticKind = kind?.takeIf { it in 0 until PLASTIC_KINDS }, updatedAt = System.currentTimeMillis()).also(::writeMeta)
+        libraryEdit(nb) { it.copy(plasticKind = kind?.takeIf { k -> k in 0 until PLASTIC_KINDS }, updatedAt = System.currentTimeMillis()) }
+
+    /**
+     * Title, cover, folder and favourite are the library's: what it set last wins over an
+     * older copy of the notebook written later (an open tab adding a page), which used to
+     * bring the old title back ([writeMeta] applies them).
+     */
+    private val libraryEdits = java.util.concurrent.ConcurrentHashMap<String, Notebook>()
+
+    private fun libraryEdit(nb: Notebook, change: (Notebook) -> Notebook): Notebook {
+        val base = libraryEdits[nb.id]?.let { nb.withLibraryOf(it) } ?: nb
+        val changed = change(base)
+        libraryEdits[nb.id] = changed
+        writeMeta(changed)
+        return changed
+    }
+
+    /** The open copy of [nb] with what the library changed meanwhile (a tab coming back). */
+    fun withLibraryEdits(nb: Notebook): Notebook = libraryEdits[nb.id]?.let { nb.withLibraryOf(it) } ?: nb
 
     /** Keeps the entries in page order, top to bottom; entries of missing pages are dropped. */
     fun setToc(nb: Notebook, toc: List<Bookmark>): Notebook {
@@ -658,14 +681,21 @@ class NotebookRepository(filesDir: File) {
         val updated = nb.copy(recordings = nb.recordings - rec, audioMarks = nb.audioMarks.filter { it.file != rec.file }, updatedAt = System.currentTimeMillis())
         writeMeta(updated)
         if (REC_NAME.matches(rec.file)) background { File(dir(nb.id), rec.file).delete() }
+        // Its transcript goes with it (else search still finds a lecture that is gone).
+        background {
+            updateSpeech(nb.id) { text ->
+                val all = dev.inknotes.speech.Transcripts.decode(text)
+                if (rec.file !in all) null else dev.inknotes.speech.Transcripts.encode((all - rec.file).values)
+            }
+        }
         return updated
     }
 
     fun setFavorite(nb: Notebook, favorite: Boolean): Notebook =
-        nb.copy(favorite = favorite).also(::writeMeta)
+        libraryEdit(nb) { it.copy(favorite = favorite) }
 
     fun moveToFolder(nb: Notebook, folder: String?): Notebook =
-        nb.copy(folder = folder).also(::writeMeta)
+        libraryEdit(nb) { it.copy(folder = folder) }
 
     // ---------------------------------------------------------------- folders
 
@@ -958,7 +988,15 @@ class NotebookRepository(filesDir: File) {
     fun importPhotoAsync(nb: Notebook, uri: Uri, resolver: ContentResolver, onDone: (String?) -> Unit) {
         transferring {
             val name = runCatching {
-                val bitmap = decodeUri(resolver, uri, MAX_PHOTO_SIDE)
+                val decoded = decodeUri(resolver, uri, MAX_PHOTO_SIDE)
+                // JPEG has no transparency: a PNG's clear parts would turn black. Laid on white first.
+                val bitmap = if (!decoded.hasAlpha()) decoded else Bitmap.createBitmap(decoded.width, decoded.height, Bitmap.Config.ARGB_8888).also { flat ->
+                    android.graphics.Canvas(flat).apply {
+                        drawColor(android.graphics.Color.WHITE)
+                        drawBitmap(decoded, 0f, 0f, null)
+                    }
+                    decoded.recycle()
+                }
                 val fileName = "bg-${newId()}.jpg"
                 try {
                     atomicWrite(File(dir(nb.id).apply { mkdirs() }, fileName)) { out ->
@@ -1522,6 +1560,7 @@ class NotebookRepository(filesDir: File) {
                     if (!again && (replace || existing == null)) {
                         keepDeviceFiles(ready.staging, dir(ready.notebook.id))
                         SafeFiles.replaceDir(ready.staging, dir(ready.notebook.id))
+                        libraryEdits.remove(ready.notebook.id)
                         ready.notebook.copy(folder = folder, favorite = existing?.favorite == true).also { writeMetaNow(it) }
                     } else {
                         val copy = ready.notebook.copy(id = newId(), title = tr("${ready.notebook.title} (копия)", "${ready.notebook.title} (copy)").take(MAX_TITLE), folder = folder)
@@ -1716,6 +1755,7 @@ class NotebookRepository(filesDir: File) {
                 if (replace || existing == null) {
                     keepDeviceFiles(ready.staging, dir(ready.notebook.id))
                     SafeFiles.replaceDir(ready.staging, dir(ready.notebook.id))
+                    libraryEdits.remove(ready.notebook.id)
                     // Folder and star belong to this device (not in shared files): replacing keeps them.
                     ready.notebook.copy(folder = folder, favorite = existing?.favorite == true).also { writeMetaNow(it) }
                 } else {
@@ -1867,10 +1907,16 @@ class NotebookRepository(filesDir: File) {
         content: PageContent,
         onTooComplex: ((problem: String, saved: Boolean) -> Unit)? = null,
         onWritten: (() -> Unit)? = null,
+        onFailed: (() -> Unit)? = null,
     ) {
         savedThisRun += nb.id
         val file = pageFile(nb.id, pageId)
         background {
+            // The notebook deleted meanwhile: its folder is not made again.
+            if (!File(dir(nb.id), META).isFile) {
+                Log.w(TAG, "notebook ${nb.id} is gone, page $pageId not saved")
+                return@background
+            }
             // A page shown empty because it could not be read is never written over.
             if (file.path in unreadable && file.exists()) {
                 Log.w(TAG, "page $pageId is locked, not saved")
@@ -1889,6 +1935,12 @@ class NotebookRepository(filesDir: File) {
                 Log.w(TAG, "page $pageId not saved: ${e.message}")
                 val problem = e.message.orEmpty()
                 if (onTooComplex != null) main.post { onTooComplex(problem, false) }
+                return@background
+            } catch (e: java.io.IOException) {
+                // No space, a storage error: the old copy stays (atomic write), and the writer
+                // is told, so that it says so and tries again; never a silent loss.
+                Log.e(TAG, "page $pageId not written", e)
+                main.post { onFailed?.invoke() ?: writeFailed() }
                 return@background
             }
             unreadable -= file.path
@@ -1925,11 +1977,18 @@ class NotebookRepository(filesDir: File) {
     // ------------------------------------------------- flash cards
 
     /** Review states of a notebook's cards ([Cards.encode]); empty when none were reviewed. */
-    fun loadCards(nbId: String): Map<String, Cards.State> = onIo {
+    fun loadCards(nbId: String): Map<String, Cards.State> = loadCardsOrNull(nbId) ?: emptyMap()
+
+    /**
+     * The card reviews; null when the file is there but cannot be read, so that the caller
+     * does not write over the history with what little it has.
+     */
+    fun loadCardsOrNull(nbId: String): Map<String, Cards.State>? = onIo {
         if (!UUID_RE.matches(nbId)) return@onIo emptyMap()
         val f = File(dir(nbId), CARDS)
-        if (!f.isFile || f.length() > MAX_JSON_BYTES) return@onIo emptyMap()
-        runCatching { Cards.decode(f.readText()) }.getOrDefault(emptyMap())
+        if (!f.exists()) return@onIo emptyMap()
+        if (!f.isFile || f.length() > MAX_JSON_BYTES) return@onIo null
+        runCatching { Cards.decode(f.readText()) }.getOrNull()
     }
 
     /** Kept on this device only, like the text index: a friend's notebook starts unreviewed. */
@@ -1950,11 +2009,36 @@ class NotebookRepository(filesDir: File) {
         File(dir(nbId), SPEECH).takeIf { it.isFile && it.length() <= MAX_SPEECH_BYTES }?.let { runCatching { it.readText() }.getOrNull() }
     }
 
-    /** Written at once (from the transcribing thread); only while the notebook exists. */
-    fun saveSpeech(nbId: String, text: String): Boolean = onIo {
+    /** Changes whenever the transcripts file does (0: there is none). */
+    fun speechStamp(nbId: String): Long {
+        if (!UUID_RE.matches(nbId)) return 0L
+        val f = File(dir(nbId), SPEECH)
+        return if (f.isFile) f.lastModified() * 31 + f.length() + 1 else 0L
+    }
+
+    /**
+     * The transcripts read, changed by [change] and written, in one step on the IO thread;
+     * only while the notebook exists. A file that is there but cannot be read (too large,
+     * damaged) is never written over: it is put aside as `speech.tsv.broken-…`, so its
+     * transcripts can be got back, and [change] gets null.
+     */
+    fun updateSpeech(nbId: String, change: (String?) -> String?): Boolean = onIo {
         if (!UUID_RE.matches(nbId)) return@onIo false
         val d = dir(nbId)
-        File(d, META).isFile && runCatching { atomicWrite(File(d, SPEECH)) { it.write(text.toByteArray()) } }.isSuccess
+        if (!File(d, META).isFile) return@onIo false
+        val f = File(d, SPEECH)
+        var text: String? = null
+        if (f.exists()) {
+            text = f.takeIf { it.isFile && it.length() <= MAX_SPEECH_BYTES }?.let { runCatching { it.readText() }.getOrNull() }
+                ?.takeIf { dev.inknotes.speech.Transcripts.readable(it) }
+            if (text == null) {
+                val aside = File(d, "$SPEECH.broken-${System.currentTimeMillis()}")
+                Log.w(TAG, "transcripts of $nbId unreadable, kept as ${aside.name}")
+                if (!f.renameTo(aside)) return@onIo false
+            }
+        }
+        val next = change(text) ?: return@onIo true
+        runCatching { atomicWrite(f) { it.write(next.toByteArray()) } }.isSuccess
     }
 
     // ------------------------------------------------- handwriting text index
@@ -2140,14 +2224,59 @@ class NotebookRepository(filesDir: File) {
         return if (kind == PaperKind.PHOTO && photo == null) PageBackground(PaperKind.BLANK, color = color, lines = lines) else PageBackground(kind, photo, color, lines)
     }
 
-    private fun writeMeta(nb: Notebook) {
-        val (file, bytes) = encodeMeta(nb)
-        background { atomicWrite(file) { it.write(bytes) } }
+    private fun writeMeta(given: Notebook) {
+        val nb = libraryEdits[given.id]?.let { given.withLibraryOf(it) } ?: given
+        val (file, bytes) = encodeFitting(nb)
+        latestMeta[nb.id] = nb
+        background { writeMetaOrRetry(nb.id, file, bytes) }
     }
+
+    /** The newest notebook.json asked for, by notebook: what a retry writes. */
+    private val latestMeta = java.util.concurrent.ConcurrentHashMap<String, Notebook>()
+
+    private fun writeMetaOrRetry(id: String, file: File, bytes: ByteArray) {
+        try {
+            atomicWrite(file) { it.write(bytes) }
+        } catch (e: java.io.IOException) {
+            Log.e(TAG, "notebook.json of $id not written", e)
+            main.post { writeFailed() }
+            // Tried again a little later with the newest one (an older one never wins).
+            main.postDelayed({
+                val nb = latestMeta[id] ?: return@postDelayed
+                if (!dir(id).isDirectory) return@postDelayed
+                writeMeta(nb)
+            }, WRITE_RETRY_MS)
+        }
+    }
+
+    /** Called on the main thread when something could not be written (no space, a storage error). */
+    @Volatile var onWriteFailed: (() -> Unit)? = null
+
+    private fun writeFailed() {
+        onWriteFailed?.invoke()
+    }
+
+    /**
+     * notebook.json that this app will read back: over [MAX_JSON_BYTES] it would be taken for
+     * a damaged file and the notebook lost its title, pages' order, recordings. The oldest
+     * sound marks go first (the only part that grows without the user adding something).
+     */
+    private fun encodeFitting(nb: Notebook): Pair<File, ByteArray> {
+        var n = nb
+        var out = encodeMeta(n)
+        while (out.second.size > MAX_JSON_BYTES && n.audioMarks.isNotEmpty()) {
+            Log.w(TAG, "notebook.json of ${nb.id} too large (${out.second.size}): older sound marks dropped")
+            n = n.copy(audioMarks = n.audioMarks.takeLast(n.audioMarks.size / 2))
+            out = encodeMeta(n)
+        }
+        return out
+    }
+
+    private fun tenth(v: Float): Double = Math.round(v * 10.0) / 10.0
 
     /** For code already running on the IO thread. */
     private fun writeMetaNow(nb: Notebook) {
-        val (file, bytes) = encodeMeta(nb)
+        val (file, bytes) = encodeFitting(nb)
         atomicWrite(file) { it.write(bytes) }
     }
 
@@ -2177,8 +2306,9 @@ class NotebookRepository(filesDir: File) {
                 "marks",
                 JSONArray(
                     marks.map {
-                        JSONObject().put("page", it.pageId).put("l", it.left.toDouble()).put("t", it.top.toDouble())
-                            .put("r", it.right.toDouble()).put("b", it.bottom.toDouble()).put("file", it.file).put("ms", it.atMs)
+                        // A tenth of a page unit is finer than a pen: half the size of 7 digits.
+                        JSONObject().put("page", it.pageId).put("l", tenth(it.left)).put("t", tenth(it.top))
+                            .put("r", tenth(it.right)).put("b", tenth(it.bottom)).put("file", it.file).put("ms", it.atMs)
                     },
                 ),
             )
@@ -2275,6 +2405,7 @@ class NotebookRepository(filesDir: File) {
         /** Lecture transcripts ([dev.inknotes.speech.Transcripts]): this device only, like the text index. */
         const val SPEECH = "speech.tsv"
         const val MAX_SPEECH_BYTES = 16L * 1024 * 1024
+        const val WRITE_RETRY_MS = 10_000L
         const val MAX_TOC = 2000
         const val MAX_LINKS = 5000
 
@@ -2283,7 +2414,8 @@ class NotebookRepository(filesDir: File) {
         const val MAX_PHOTO_SIDE = 2048
 
         /** notebook.json and archive manifests are a few kilobytes; anything far bigger is not ours. */
-        private const val MAX_JSON_BYTES = 4L * 1024 * 1024
+        /** notebook.json and the like: a notebook of many recorded lectures has many marks. */
+        private const val MAX_JSON_BYTES = 16L * 1024 * 1024
         const val MAX_IMAGE_SIDE = 2048
         const val MAX_IMAGE_HEADER_SIDE = 20_000
         val PHOTO_NAME = Regex("bg-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\\.jpg")

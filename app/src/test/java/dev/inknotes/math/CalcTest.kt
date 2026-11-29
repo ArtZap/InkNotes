@@ -33,6 +33,53 @@ class CalcTest {
     }
 
     @Test
+    fun seriesThatOnlySeemToSettleHaveNoAnswer() {
+        // Partial sums at even counts agree (0, 0, 0) though the terms never die away.
+        fails("\\sum_{k=1}^{∞}(-1)^{k}")
+        fails("\\sum_{k=1}^{∞}sin(k)")
+        // A wave sampled at whole numbers looks constant (sin 2πx = 0 at x = 10ᵏ).
+        fails("\\lim_{x\\to ∞}sin(2πx)")
+        fails("\\lim_{x\\to ∞}sin(x)")
+        assertEquals("0", eval("\\lim_{x\\to 0}x sin(\\frac{1}{x})"))
+        // Slow growth is still growth.
+        assertEquals("∞", eval("\\lim_{x\\to ∞}ln(x)"))
+        // ∞ from a limit inside is an answer, not an overflow.
+        assertEquals("∞", eval("\\lim_{x\\to 0}\\frac{1}{x^{2}}+1"))
+    }
+
+    @Test
+    fun hugeOrNestedSumsEndWithAnError() {
+        val started = System.nanoTime()
+        // Past 2⁵³, k + 1 == k: the loop would never end.
+        fails("\\sum_{k=10000000000000000}^{10000000000000001}k")
+        // 10⁸ terms in all: refused by the budget, not computed for minutes.
+        fails("\\sum_{i=1}^{10000}\\sum_{j=1}^{10000}ij")
+        assertTrue("took too long", System.nanoTime() - started < 20_000_000_000L)
+    }
+
+    @Test
+    fun aDecimalNearAFractionIsNoRoot() {
+        // 0.333333333 typed is not 1/3: (−8) to it has no real value.
+        assertTrue(runCatching { Numeric.pow(-8.0, 0.333333333) }.isFailure)
+        assertEquals(-2.0, Numeric.pow(-8.0, 1.0 / 3), 1e-12)
+    }
+
+    @Test
+    fun matricesKeepTheirOrder() {
+        val a = Expr.Mat(listOf(listOf(Expr.Num(1.0), Expr.Num(2.0)), listOf(Expr.Num(3.0), Expr.Num(4.0))))
+        val b = Expr.Mat(listOf(listOf(Expr.Num(0.0), Expr.Num(1.0)), listOf(Expr.Num(1.0), Expr.Num(0.0))))
+        val aba = Calc.evaluate(Algebra.mul(listOf(a, b, a)), Env()) as Answer.Grid
+        assertEquals(listOf(listOf("5", "8"), listOf("13", "20")), aba.rows)
+        // 0·A is a matrix of zeros, not the number 0.
+        assertTrue(Calc.evaluate(Algebra.mul(listOf(Expr.Num(0.0), a)), Env()) is Answer.Grid)
+    }
+
+    @Test
+    fun aLogarithmWithALetterBasePrints() {
+        assertEquals("log_x(8)", Printer.expr(Parser.parse("log_{x}8")))
+    }
+
+    @Test
     fun limits() {
         assertEquals("1", eval("\\lim_{x\\to 0}\\frac{sin(x)}{x}"))
         assertEquals("0,5", eval("\\lim_{x\\to 0}\\frac{1-cos(x)}{x^{2}}"))

@@ -63,6 +63,10 @@ object Speech {
     private const val MAX_ZIP_BYTES = 150L * 1024 * 1024
     private const val MAX_MODEL_BYTES = 300L * 1024 * 1024
     private const val RATE = 16_000
+    private const val SAVE_EVERY_PHRASES = 20
+    private const val SAVE_EVERY_MS = 30_000L
+    /** The decoder giving nothing this long (a damaged file): it is given up, not waited on. */
+    private const val STALL_MS = 10_000L
 
     private fun root(context: Context) = File(context.filesDir, "speech")
     private fun modelDir(context: Context, m: Model) = File(root(context), m.dirName)
@@ -81,13 +85,36 @@ object Speech {
     }
 
     /** Transcripts of a notebook's recordings, by recording file. Not on the main thread. */
-    fun transcripts(repo: NotebookRepository, nbId: String): Map<String, Transcript> = Transcripts.decode(repo.loadSpeech(nbId))
+    fun transcripts(repo: NotebookRepository, nbId: String): Map<String, Transcript> {
+        // Search asks for every notebook at every query: read again only when the file changed.
+        val stamp = repo.speechStamp(nbId)
+        cache[nbId]?.let { (at, map) -> if (at == stamp) return map }
+        val map = if (stamp == 0L) emptyMap() else Transcripts.decode(repo.loadSpeech(nbId))
+        cache[nbId] = stamp to map
+        return map
+    }
 
-    fun cancel() = cancelled.set(true)
+    private val cache = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Map<String, Transcript>>>()
+
+    fun cancel() {
+        cancelled.set(true)
+        call?.cancel()
+    }
+
+    /** The download under way, to break off at once on "Stop". */
+    @Volatile private var call: okhttp3.Call? = null
+
+    private val http by lazy {
+        okhttp3.OkHttpClient.Builder()
+            .connectTimeout(20, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .build()
+    }
 
     /**
      * Transcribes recording [file] of notebook [nbId] (downloading [m] first if need be);
-     * [onDone] on the main thread with null, or why it did not work. False when busy.
+     * [onDone] on the main thread with null when done, else what to say (stopped, failed and
+     * why). False when busy.
      */
     fun start(context: Context, repo: NotebookRepository, nbId: String, file: File, recName: String, durationMs: Long, m: Model, onDone: (String?) -> Unit): Boolean {
         if (task != null) return false
@@ -102,16 +129,17 @@ object Speech {
                     download(app, m) { p -> post(Task(nbId, recName, m, true, p)) }
                     downloading = false
                 }
-                if (cancelled.get()) null else {
+                if (!cancelled.get()) {
                     post(Task(nbId, recName, m, false, 0f))
                     transcribe(app, repo, nbId, file, recName, durationMs, m)
-                    null
                 }
+                if (cancelled.get()) stopped() else null
             } catch (e: Throwable) {
                 Log.w(TAG, "transcription failed", e)
                 when {
-                    cancelled.get() -> null
+                    cancelled.get() -> stopped()
                     e is OutOfMemoryError -> tr("Не хватило памяти", "Not enough memory")
+                    noSpace(e) -> tr("Нет места на устройстве: освободите место и нажмите «Продолжить»", "No space on the device: free some and press “Continue”")
                     e is IOException && downloading -> tr("Не удалось скачать модель речи. Нужен интернет.", "Could not download the speech model. An internet connection is needed.")
                     else -> tr("Не удалось расшифровать запись", "Could not transcribe the recording")
                 }
@@ -127,6 +155,19 @@ object Speech {
 
     private fun post(t: Task) = main.post { if (task != null) task = t }
 
+    /** Said when stopped: what was heard stays, and "Continue" goes on from there. */
+    private fun stopped() = tr("Расшифровка остановлена: «Продолжить» начнёт с того же места", "Transcribing stopped: “Continue” goes on from the same place")
+
+    private fun noSpace(e: Throwable): Boolean {
+        var t: Throwable? = e
+        while (t != null) {
+            val m = t.message.orEmpty()
+            if ("ENOSPC" in m || "No space" in m) return true
+            t = t.cause
+        }
+        return false
+    }
+
     // ------------------------------------------------------------ the model
 
     private fun download(context: Context, m: Model, progress: (Float) -> Unit) {
@@ -134,14 +175,15 @@ object Speech {
         val zip = File(root, m.dirName + ".zip.part")
         val tmp = File(root, m.dirName + ".part")
         try {
-            val client = okhttp3.OkHttpClient.Builder()
-                .connectTimeout(20, TimeUnit.SECONDS)
-                .readTimeout(60, TimeUnit.SECONDS)
-                .build()
-            client.newCall(okhttp3.Request.Builder().url(m.url).build()).execute().use { resp ->
+            val c = http.newCall(okhttp3.Request.Builder().url(m.url).build())
+            call = c
+            if (cancelled.get()) c.cancel()
+            c.execute().use { resp ->
                 if (!resp.isSuccessful) throw IOException("HTTP ${resp.code}")
                 val body = resp.body ?: throw IOException("no body")
                 val total = body.contentLength().takeIf { it > 0 } ?: (m.mb * 1024L * 1024)
+                val announced = body.contentLength()
+                var whole = 0L
                 body.byteStream().use { input ->
                     FileOutputStream(zip).use { out ->
                         val buf = ByteArray(64 * 1024)
@@ -154,6 +196,7 @@ object Speech {
                             got += n
                             if (got > MAX_ZIP_BYTES) throw IOException("model too large")
                             out.write(buf, 0, n)
+                            whole = got
                             val pct = (100 * got / total).toInt()
                             if (pct != shown) {
                                 shown = pct
@@ -162,16 +205,22 @@ object Speech {
                         }
                     }
                 }
+                // A download cut short is not taken for a model.
+                if (announced > 0 && whole != announced) throw IOException("model download incomplete: $whole of $announced")
             }
+            call = null
             tmp.deleteRecursively()
             unzip(zip, tmp)
             if (!File(tmp, "am").isDirectory && !File(tmp, "conf").isDirectory) throw IOException("not a speech model")
+            // Marked ready only when the engine opens it: a damaged model would fail every time.
+            runCatching { org.vosk.Model(tmp.path).close() }.onFailure { throw IOException("the speech model does not open", it) }
             File(tmp, READY).writeText(m.dirName)
             val dir = modelDir(context, m)
             dir.deleteRecursively()
             if (!tmp.renameTo(dir)) throw IOException("could not put the model in place")
             main.post { version++ }
         } finally {
+            call = null
             zip.delete()
             tmp.deleteRecursively()
         }
@@ -218,10 +267,18 @@ object Speech {
         val fromMs = resume?.doneMs ?: 0L
         var phrases = resume?.phrases.orEmpty()
         var doneMs = fromMs
+        var savedAt = android.os.SystemClock.uptimeMillis()
+        var unsaved = 0
         fun save(complete: Boolean) {
-            val all = Transcripts.decode(repo.loadSpeech(nbId)).toMutableMap()
-            all[recName] = Transcript(recName, m.lang, doneMs, complete, phrases)
-            repo.saveSpeech(nbId, Transcripts.encode(all.values))
+            // The recording deleted meanwhile: its text is not written back.
+            if (!file.isFile) return
+            repo.updateSpeech(nbId) { text ->
+                val all = Transcripts.decode(text).toMutableMap()
+                all[recName] = Transcript(recName, m.lang, doneMs, complete, phrases)
+                Transcripts.encode(all.values)
+            }
+            savedAt = android.os.SystemClock.uptimeMillis()
+            unsaved = 0
             main.post { version++ }
         }
         fun take(json: String, offsetMs: Long) {
@@ -229,7 +286,8 @@ object Speech {
             if (words.isEmpty()) return
             phrases = phrases + Transcripts.phrases(words)
             doneMs = words.last().endMs
-            save(complete = false)
+            // Not after every phrase: a long lecture would write its whole text again each time.
+            if (++unsaved >= SAVE_EVERY_PHRASES || android.os.SystemClock.uptimeMillis() - savedAt >= SAVE_EVERY_MS) save(complete = false)
         }
         runCatching { org.vosk.LibVosk.setLogLevel(org.vosk.LogLevel.WARNINGS) }
         val model = org.vosk.Model(modelDir(context, m).path)
@@ -287,7 +345,15 @@ object Speech {
             var lastShown = -1L
             val info = MediaCodec.BufferInfo()
             var inputDone = false
+            var lastOutput = android.os.SystemClock.uptimeMillis()
             while (true) {
+                // "Stop" is heard here too, not only when sound comes out.
+                if (cancelled.get()) return offsetMs
+                // A damaged file: the decoder may never give the end. Given up, not waited on.
+                if (android.os.SystemClock.uptimeMillis() - lastOutput > STALL_MS) {
+                    if (inputDone) break
+                    throw IOException("the decoder gives nothing")
+                }
                 if (!inputDone) {
                     val i = c.dequeueInputBuffer(10_000)
                     if (i >= 0) {
@@ -310,6 +376,7 @@ object Speech {
                     floats = f.containsKey(MediaFormat.KEY_PCM_ENCODING) && f.getInteger(MediaFormat.KEY_PCM_ENCODING) == AudioFormat.ENCODING_PCM_FLOAT
                     down = null
                 } else if (o >= 0) {
+                    lastOutput = android.os.SystemClock.uptimeMillis()
                     val end = info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0
                     if (info.size > 0) {
                         val buf = c.getOutputBuffer(o) ?: throw IOException("no output buffer")
