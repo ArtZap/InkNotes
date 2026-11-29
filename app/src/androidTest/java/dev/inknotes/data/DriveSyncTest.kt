@@ -92,7 +92,11 @@ class DriveSyncTest {
         Thread.sleep(5)
         b.repo.rename(b.repo.list().single(), "Лекция 2")
         b.run()
-        assertTrue(a.run(busy = setOf(nb.id)).nothing)
+        // Said, not "everything is in sync": one open notebook was left.
+        a.run(busy = setOf(nb.id)).let { r ->
+            assertEquals(1, r.skippedOpen)
+            assertEquals(0, r.downloaded + r.uploaded + r.conflicts)
+        }
         assertEquals(listOf("Лекция 1"), a.titles())
         assertEquals(1, a.run().downloaded)
         assertEquals(listOf("Лекция 2"), a.titles())
