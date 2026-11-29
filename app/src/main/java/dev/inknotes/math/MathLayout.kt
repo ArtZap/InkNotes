@@ -174,7 +174,9 @@ object MathLayout {
             val b = strokes[j]
             if (a in bars || b in bars) continue
             // Over and under a fraction bar: numerator and denominator, however close (a small ½).
-            if (bars.any { bar ->
+            // Not the body of a 5 and its own bar, level with a long low √ beside them (325²).
+            val fiveBar = Tune.rootNotBar > 0f && (cap(a, b, h) || cap(b, a, h))
+            if (!fiveBar && bars.any { bar ->
                     bar.cy > min(a.bottom, b.bottom) - 0.05f * h && bar.cy < max(a.top, b.top) + 0.05f * h &&
                         bar.left < a.right && bar.right > a.left && bar.left < b.right && bar.right > b.left
                 }
@@ -876,7 +878,9 @@ object MathLayout {
         private fun fractions(pool: MutableList<Item>): MutableList<Item> {
             val inks = pool.filterIsInstance<G>().flatMap { it.glyph.strokes }
             val bars = pool.filterIsInstance<G>().filter {
-                it.glyph.isDash && (it.box.width >= Tune.barWidth * h || isBar(it.glyph.strokes[0], inks, h))
+                it.glyph.isDash && (it.box.width >= Tune.barWidth * h || isBar(it.glyph.strokes[0], inks, h)) &&
+                    // a long low √ (its bar over 325² + 38²) is as flat as a fraction bar: it is the root
+                    !(Tune.rootNotBar > 0f && it.glyph.strokes.size == 1 && isRadical(it.glyph.strokes[0], h))
             }.sortedByDescending { it.box.width }
             for (bar in bars) {
                 if (bar !in pool) continue
@@ -944,7 +948,12 @@ object MathLayout {
             val found = pool.filter {
                 it !== r && it is G && !it.glyph.isDash && it.box.height < 0.6f * rb.height && it.box.height < 0.8f * h &&
                     it.box.left > rb.left - 0.4f * h && it.box.right > rb.left + 0.05f * rb.width && it.box.cx < rb.left + Tune.degreeRight * rb.width &&
-                    it.box.bottom < rb.top + Tune.degreeBottom * rb.height && it.box.bottom > rb.top + Tune.degreeTop * rb.height
+                    it.box.bottom < rb.top + Tune.degreeBottom * rb.height && it.box.bottom > rb.top + Tune.degreeTop * rb.height ||
+                    // written wholly before a root with no tick (∛ as a tall bracket with a bar):
+                    // small, right at its left edge, in its upper part
+                    Tune.degreeBefore > 0f && it !== r && it is G && !it.glyph.isDash && it.box.height < 0.75f * h && it.box.height < 0.4f * rb.height &&
+                    it.box.right in rb.left - 0.3f * h..rb.left + 0.05f * rb.width && it.box.left > rb.left - 1.2f * h &&
+                    it.box.bottom < rb.top + 0.65f * rb.height && it.box.top > rb.top
             }
             // One short number or letter, not a whole term written before the root.
             return if (found.size in 1..2 && found.maxOf { it.box.right } - found.minOf { it.box.left } < 1.2f * h) found else emptyList()
@@ -979,7 +988,9 @@ object MathLayout {
                 val start = min(tickBottomX(r.glyph) ?: (rb.left + 0.25f * rb.width), rb.left + 0.25f * rb.width)
                 val inner = pool.filter {
                     it !== r && it !in degree && it.box.cx > start && it.box.cx < rb.right + 0.1f * h &&
-                        it.box.cy > rb.top && it.box.cy < rb.bottom + 0.2f * h
+                        it.box.cy > rb.top && (it.box.cy < rb.bottom + 0.2f * h ||
+                            // a decimal comma hanging under the root's foot (√(133,3² + …))
+                            Tune.rootNotBar > 0f && max(it.box.width, it.box.height) < 0.5f * h && it.box.top < rb.bottom + 0.15f * h)
                 }
                 if (inner.isEmpty()) continue
                 pool.removeAll(inner.toSet() + degree + r)
@@ -1169,6 +1180,12 @@ object Tune {
 
     /** Above 0: a decimal comma between two digits of a side may be a long slanting tick, up to 0.55 of a line. */
     @JvmField var longCommas = 1f
+
+    /** Above 0: a stroke shaped as a root is no fraction bar, however flat. */
+    @JvmField var rootNotBar = 1f
+
+    /** Above 0: a small symbol right before a root, in its upper part, is the root's degree (∛). */
+    @JvmField var degreeBefore = 1f
 
     /** Above 0: two dashes whose left ends start on one upright are the bars of an F (or E), not "=". */
     @JvmField var letterBars = 1f
