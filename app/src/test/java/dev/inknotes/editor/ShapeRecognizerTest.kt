@@ -275,4 +275,30 @@ class ShapeRecognizerTest {
         // Open: not round.
         assertTrue(!ShapeRecognizer.round(polygon(12).copyOf(24)))
     }
+
+    /** A stamp's ring as the stroke keeps it: [n] corners, a point every 3 units between them. */
+    private fun stampRing(r: Float, n: Int): FloatArray {
+        val out = ArrayList<Float>()
+        fun at(k: Int) = (2 * PI * k / n).let { Pair(r * cos(it).toFloat(), r * sin(it).toFloat()) }
+        out += at(0).first; out += at(0).second
+        for (k in 1..n) {
+            val (x0, y0) = at(k - 1)
+            val (x1, y1) = at(k)
+            val m = (hypot(x1 - x0, y1 - y0) / 3f).toInt().coerceAtLeast(1)
+            for (j in 1..m) { out += x0 + (x1 - x0) * j / m; out += y0 + (y1 - y0) * j / m }
+        }
+        return out.toFloatArray()
+    }
+
+    @Test
+    fun stampCirclesAndDotsAreRound() {
+        // The hinge, the pendulum's bob, the clock: a 36-gon, densified, at the sizes stamps take.
+        for (r in listOf(6f, 10f, 30f, 60f)) assertTrue("r=$r", ShapeRecognizer.round(stampRing(r, 36)))
+        // A dot: 10 or even 8 corners, a few units across.
+        assertTrue(ShapeRecognizer.round(stampRing(3f, 10)))
+        assertTrue(ShapeRecognizer.round(stampRing(3f, 8)))
+        // An octagon one can see is one; a hexagon or a pentagon of any size too.
+        assertTrue(!ShapeRecognizer.round(stampRing(40f, 8)))
+        for (r in listOf(3f, 40f)) for (n in 3..6) assertTrue("$n-gon r=$r", !ShapeRecognizer.round(stampRing(r, n)))
+    }
 }
