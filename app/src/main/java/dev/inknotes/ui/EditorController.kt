@@ -2626,6 +2626,14 @@ class EditorController(
         return after + 1
     }
 
+    override fun onPullForNewPage(): Boolean {
+        val n = notebook.pageIds.size
+        addPageAt(n)
+        if (notebook.pageIds.size == n) return false
+        showStatus(tr("Новая страница ${n + 1}", "New page ${n + 1}"))
+        return true
+    }
+
     fun addPageAt(index: Int) {
         flush()
         // A new page continues the one before it: same paper size and orientation.

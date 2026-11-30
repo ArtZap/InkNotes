@@ -155,6 +155,12 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
          */
         fun addPageAfter(after: Int): Int? = null
 
+        /**
+         * The fingers pulled past the end of the last page and held there: a new page at the end
+         * (and shown). False when none can be added.
+         */
+        fun onPullForNewPage(): Boolean = false
+
         /** Space was inserted (or not): the one-shot mode is over. */
         fun onSpaceDone() {}
 
@@ -3479,6 +3485,64 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
         postOnAnimation(flingStep)
     }
 
+    /**
+     * Pulling past the end of the last page, as in Nebo: [pullPx] is how far the fingers went on
+     * past it (screen px); once that is [PULL_ARM_DP], a ring fills while they hold, and full,
+     * a new page comes. Letting go before stops it.
+     */
+    private var pullPx = 0f
+    private var pullArmedAt = 0L
+    private var pullFill = 0f
+    private var pullDone = false
+
+    private val pullStep = object : Runnable {
+        override fun run() {
+            if (pullArmedAt == 0L || pullDone) return
+            pullFill = ((android.os.SystemClock.uptimeMillis() - pullArmedAt) / PULL_HOLD_MS.toFloat()).coerceAtMost(1f)
+            pageLayer.invalidate()
+            if (pullFill < 1f) {
+                postOnAnimation(this)
+                return
+            }
+            pullDone = true
+            buzz(HapticFeedbackConstants.LONG_PRESS)
+            if (listener?.onPullForNewPage() != true) resetPull()
+        }
+    }
+
+    /** Fingers moved [wanted] px down the page (negative: towards its end) but it went [moved]. */
+    private fun pulled(wanted: Float, moved: Float) {
+        if (pullDone) return
+        // Held back while going down the pages: only the bottom edge of the last page does that.
+        val past = moved - wanted
+        pullPx = when {
+            wanted < 0f && past > 0.5f -> pullPx + past
+            wanted > 0f -> (pullPx - wanted).coerceAtLeast(0f)
+            else -> pullPx
+        }
+        val armed = pullPx >= PULL_ARM_DP * density
+        if (armed && pullArmedAt == 0L) {
+            pullArmedAt = android.os.SystemClock.uptimeMillis()
+            buzz()
+            postOnAnimation(pullStep)
+        } else if (!armed && pullArmedAt != 0L) {
+            pullArmedAt = 0L
+            pullFill = 0f
+            removeCallbacks(pullStep)
+        }
+        pageLayer.invalidate()
+    }
+
+    private fun resetPull() {
+        if (pullPx == 0f && pullArmedAt == 0L && !pullDone) return
+        pullPx = 0f
+        pullArmedAt = 0L
+        pullFill = 0f
+        pullDone = false
+        removeCallbacks(pullStep)
+        pageLayer.invalidate()
+    }
+
     /** A touch, a jump to a page or a new layout stops the pages where they are. */
     private fun stopFling() {
         flingVx = 0f
@@ -3488,6 +3552,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
 
     override fun onDetachedFromWindow() {
         stopFling()
+        removeCallbacks(pullStep)
         // A long press or hold waiting would run on a view that is gone.
         holdHandler.removeCallbacksAndMessages(null)
         super.onDetachedFromWindow()
@@ -3573,6 +3638,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
             rebase(e, -1)
             samples = 0
             sample(e.eventTime)
+            resetPull()
         }
 
         fun pointersChanged(e: MotionEvent, excludeIndex: Int) {
@@ -3633,6 +3699,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
                 ScrollAxis.HORIZONTAL -> dy = 0f
                 else -> Unit
             }
+            val before = viewTy()
             worldToView.postTranslate(dx, dy)
             travel += abs(dx) + abs(dy)
             lastX = x
@@ -3640,9 +3707,21 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
             lastSpan = span
             sample(e.eventTime)
             applyViewport()
+            // Past the end of the last page, by fingers going up the screen (not a pinch).
+            if (pinch <= touchSlop && axis != ScrollAxis.HORIZONTAL) pulled(dy, viewTy() - before) else resetPull()
+        }
+
+        private fun viewTy(): Float {
+            val v = FloatArray(9)
+            worldToView.getValues(v)
+            return v[Matrix.MTRANS_Y]
         }
 
         fun end(e: MotionEvent) {
+            val pulledPage = pullDone
+            resetPull()
+            // The new page is shown already: no fling on top of it.
+            if (pulledPage) return
             val quick = e.eventTime - startTime < TAP_TIMEOUT_MS
             if (quick && travel < touchSlop * 2) {
                 when (maxPointers) {
@@ -3902,6 +3981,47 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
                 drawBrushPreview(canvas, p[0], p[1], scale)
             }
             drawLoupe(canvas)
+            drawPull(canvas)
+        }
+
+        private val pullTrack = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+        private val pullArc = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+            color = SELECTION_COLOR
+        }
+        private val pullBack = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val pullPlus = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        /** The ring under the last page: grows as the fingers pull, fills while they hold. */
+        private fun drawPull(canvas: Canvas) {
+            if (pullPx <= 0f) return
+            val arm = PULL_ARM_DP * density
+            val grow = (pullPx / arm).coerceAtMost(1f)
+            val r = PULL_RING_DP * density * (0.6f + 0.4f * grow)
+            val cx = width / 2f
+            val cy = height - (PULL_RING_DP + 24f) * density
+            val alpha = (255 * grow).toInt()
+            val dark = this@PageEditorView.dark
+            pullBack.color = if (dark) 0xFF2B2B2E.toInt() else Color.WHITE
+            pullBack.alpha = (230 * grow).toInt()
+            canvas.drawCircle(cx, cy, r + 4f * density, pullBack)
+            pullTrack.strokeWidth = 3f * density
+            pullTrack.color = if (dark) 0x55FFFFFF else 0x33000000
+            pullTrack.alpha = (pullTrack.alpha * grow).toInt()
+            canvas.drawCircle(cx, cy, r, pullTrack)
+            pullArc.strokeWidth = 3f * density
+            pullArc.alpha = alpha
+            if (pullFill > 0f) canvas.drawArc(cx - r, cy - r, cx + r, cy + r, -90f, 360f * pullFill, false, pullArc)
+            pullPlus.strokeWidth = 2.5f * density
+            pullPlus.color = if (pullFill >= 1f) SELECTION_COLOR else if (dark) Color.WHITE else 0xFF444444.toInt()
+            pullPlus.alpha = alpha
+            val h = r * 0.45f
+            canvas.drawLine(cx - h, cy, cx + h, cy, pullPlus)
+            canvas.drawLine(cx, cy - h, cx, cy + h, pullPlus)
         }
 
         /** Answers after "=": blue text, or a matrix in round brackets, centred on the line. */
@@ -4623,6 +4743,11 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
         const val MAX_PAGE_SHIFT = 0.45f
         private const val MAX_ZOOM = 6f
         private const val TAP_TIMEOUT_MS = 300L
+
+        /** Pull past the last page this far (dp) to start the ring; holding fills it in [PULL_HOLD_MS]. */
+        private const val PULL_ARM_DP = 56f
+        private const val PULL_HOLD_MS = 700L
+        private const val PULL_RING_DP = 18f
         private const val BUZZ_GAP_MS = 60L
 
         /** Height of a digit against the answer font's size: answers in the writer's hand. */
