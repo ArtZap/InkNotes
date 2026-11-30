@@ -33,9 +33,12 @@ object ShapeRecognizer {
     private const val ARC_MAX_SWEEP = 5.9f // ~340°
     private const val LEVEL_TOLERANCE = 0.07f // ~4°
 
-    /** More corners than an octagon, each turning under ~43° (an octagon turns 45°). */
+    /** More corners than an octagon, each turning gently (an octagon turns 45°, 0.785). */
     private const val ROUND_MIN_CORNERS = 9
-    private const val ROUND_MAX_TURN = 0.75f
+    private const val ROUND_MAX_TURN = 0.8f
+    /** Across, under this an octagon is a dot. */
+    private const val ROUND_DOT = 24f
+    private const val ROUND_STRAIGHT = 0.01f
 
     /**
      * A shape of straight pieces turned a little so its longest side lies at a multiple of
@@ -73,23 +76,41 @@ object ShapeRecognizer {
      */
     fun round(pl: FloatArray): Boolean {
         val m = pl.size / 2
-        if (m < ROUND_MIN_CORNERS + 1 || hypot(pl[0] - pl[pl.size - 2], pl[1] - pl[pl.size - 1]) >= 0.5f) return false
-        val corners = m - 1
+        if (m < ROUND_MIN_CORNERS || hypot(pl[0] - pl[pl.size - 2], pl[1] - pl[pl.size - 1]) >= 0.5f) return false
+        // Distinct points of the ring (the last one is the first again); a densified line repeats none
+        // but may put two a hair apart, which would give a turn of nothing at all.
+        val xs = FloatArray(m)
+        val ys = FloatArray(m)
+        var q = 0
+        for (i in 0 until m - 1) {
+            val x = pl[2 * i]
+            val y = pl[2 * i + 1]
+            if (q > 0 && hypot(x - xs[q - 1], y - ys[q - 1]) < 0.05f) continue
+            xs[q] = x
+            ys[q] = y
+            q++
+        }
+        if (q < ROUND_MIN_CORNERS - 1) return false
         var sign = 0f
-        for (k in 0 until corners) {
-            val a = (k + corners - 1) % corners
-            val c = (k + 1) % corners
-            val t = wrap(
-                atan2(pl[2 * c + 1] - pl[2 * k + 1], pl[2 * c] - pl[2 * k]) -
-                    atan2(pl[2 * k + 1] - pl[2 * a + 1], pl[2 * k] - pl[2 * a]),
-            )
+        var corners = 0
+        for (k in 0 until q) {
+            val a = (k + q - 1) % q
+            val c = (k + 1) % q
+            val t = wrap(atan2(ys[c] - ys[k], xs[c] - xs[k]) - atan2(ys[k] - ys[a], xs[k] - xs[a]))
             if (abs(t) > ROUND_MAX_TURN) return false
-            if (abs(t) < 1e-4f) continue
+            // Points along a straight piece (a densified line) are no corners.
+            if (abs(t) < ROUND_STRAIGHT) continue
             val sg = kotlin.math.sign(t)
             if (sign != 0f && sg != sign) return false
             sign = sg
+            corners++
         }
-        return true
+        if (corners >= ROUND_MIN_CORNERS) return true
+        // A tiny octagon is a dot (a stamp's joint or point): too small for a handle at each corner.
+        if (corners < ROUND_MIN_CORNERS - 1) return false
+        var w = 0f
+        for (i in 0 until q) for (j in i + 1 until q) w = maxOf(w, hypot(xs[i] - xs[j], ys[i] - ys[j]))
+        return w < ROUND_DOT
     }
 
     fun recognize(input: List<P>): Shape? {

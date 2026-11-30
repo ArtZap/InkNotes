@@ -45,6 +45,12 @@ private class Topic(val title: String, val entries: List<Pair<String, String>>)
 
 private val TOPICS = listOf(
     Topic(
+        tr("Новое в 0.96", "What's new in 0.96"),
+        listOf(
+            tr("Кружки в штампах", "Circles in stamps") to tr("Кружки и точки из штампов (шарнир, маятник, узел, часы и другие) двигаются и меняют размер целиком, как круг из фигуры: без точек-ручек по краю и без прилипания копии.", "Circles and dots from stamps (hinge, pendulum, junction, clock and others) move and resize as a whole, like a circle made from a shape: no handle points along the edge, and a copy does not stick."),
+        ),
+    ),
+    Topic(
         tr("Новое в 0.95", "What's new in 0.95"),
         listOf(
             tr("Почерк остаётся у вас", "Your handwriting stays with you") to tr("«Мой почерк», образцы символов и поправки формул идут только в резервную копию, а не в файл тетрадей, которым делятся. Из резервной копии они берутся только после того, как импорт подтверждён.", "“My handwriting”, symbol samples and formula corrections go only into the backup, not into a notebooks file you share. From a backup they are taken only once the import is confirmed."),

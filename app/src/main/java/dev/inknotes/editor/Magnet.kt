@@ -55,6 +55,9 @@ object Magnet {
         }
         // Lines the app draws itself have one steady pressure; a hand never does.
         if (pMax - pMin > 0.001f) return null
+        // A circle or an ellipse (from a shape or a stamp) has no corners of its own: told by its
+        // own points, since a small one simplifies to an octagon or less.
+        if (ShapeRecognizer.round(FloatArray(2 * n) { i -> if (i % 2 == 0) xs[i / 2] else ys[i / 2] })) return null
         val keep = BooleanArray(n)
         keep[0] = true
         keep[n - 1] = true
