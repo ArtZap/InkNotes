@@ -1042,6 +1042,15 @@ class MathPageTest {
         t.write("2*3+4=", 100f, 100f)
         t.write("6+4=", 100f, 150f)
         assertEquals(listOf("10", "10"), t.answers().filter { !it.missing }.map { text(it) })
+        // A small "=" written low after tall letters (∫2·dx =, twice): still two formulas.
+        val u = Sheet()
+        for (cy in listOf(100f, 170f)) {
+            u.glyph("6", 100f, cy - 20f, 14f, 40f)
+            u.glyph("+", 124f, cy - 6f, 12f, 12f)
+            u.glyph("4", 148f, cy - 20f, 14f, 40f)
+            u.equals(176f, cy + 8f, 14f)
+        }
+        assertEquals(listOf("10", "10"), u.answers().filter { !it.missing }.map { text(it) })
     }
 
     @Test

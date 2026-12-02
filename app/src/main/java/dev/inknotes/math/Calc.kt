@@ -194,9 +194,16 @@ object Calc {
      * letter of [e] has a value.
      */
     fun withValues(e: Expr, env: Env): Answer? {
-        if (Algebra.freeVars(e).none { env.variable(it) != null }) return null
+        // Numbers only (m = 2, m = 2 кг): y = x of a graph is no value for y.
+        val numbers = Env()
+        for ((name, v) in env.vars) {
+            if (runCatching { Algebra.freeVars(resolve(v, env, emptySet(), Flags())).isEmpty() }.getOrDefault(false)) numbers.vars[name] = v
+        }
+        numbers.funcs.putAll(env.funcs)
+        numbers.angles.addAll(env.angles)
+        if (Algebra.freeVars(e).none { numbers.variable(it) != null }) return null
         return runCatching {
-            val r = resolve(e, env, emptySet(), Flags())
+            val r = resolve(e, numbers, emptySet(), Flags())
             if (Algebra.freeVars(r).isEmpty() || containsMatrix(r)) return@runCatching null
             Answer.Text(listOf(Printer.expr(Algebra.simplify(r))))
         }.getOrNull()

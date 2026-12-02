@@ -907,17 +907,22 @@ object MathPage {
 
     /**
      * [eq] ends its line and the line right under it starts with "=" (the sign written again
-     * where the working is carried over): no ink after [eq] on its line, and an "=" below,
-     * within two and a half lines, with nothing before it on its own line.
+     * where the working is carried over): an "=" below, within two and a half lines, at the
+     * start of its line (under the start of [eq]'s, nothing before it), with something after it.
      */
     private fun continued(eq: Equals, eqs: List<Equals>, ink: List<Ink>): Boolean = eqs.any { o ->
         if (o === eq) return@any false
         val h = max(eq.h, o.h)
         val dy = o.cy - eq.cy
         if (dy < 0.7f * h || dy > 2.5f * h) return@any false
-        // The other's line: nothing written before it, nor another "=" there.
-        val band = o.cy - 0.5f * o.h..o.cy + 0.5f * o.h
-        ink.none { it.cy in band && it.right <= o.left + 0.1f * o.h } &&
+        // At the start of the line, under where [eq]'s line starts (or left of it)…
+        val start = ink.filter { it.bottom > eq.cy - 0.6f * h && it.top < eq.cy + 0.6f * h && it.right <= eq.left }.minOfOrNull { it.left } ?: eq.left
+        if (o.left > start + 1.5f * h) return@any false
+        // …and the working goes on after it.
+        if (side(o, 1, eqs, ink, limit = null).isEmpty()) return@any false
+        // The other's line: nothing written before it (whatever of a stroke reaches its height:
+        // a small "=" sits low beside tall letters), nor another "=" there.
+        ink.none { it.bottom > o.cy - 0.6f * h && it.top < o.cy + 0.6f * h && it.cx < o.left && it.top > eq.bottom.bottom } &&
             eqs.none { it !== o && abs(it.cy - o.cy) < 0.6f * h && it.right <= o.left }
     }
 
