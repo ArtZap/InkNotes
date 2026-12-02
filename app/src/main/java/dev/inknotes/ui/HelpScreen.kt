@@ -45,6 +45,13 @@ private class Topic(val title: String, val entries: List<Pair<String, String>>)
 
 private val TOPICS = listOf(
     Topic(
+        tr("Новое в 0.99", "What's new in 0.99"),
+        listOf(
+            tr("Проверка выкладки", "Checking the working") to tr("Если в цепочке «… = … = …» или в равенстве чисел (2·3 = 7) стороны не равны, «=» перечёркивается красным. Нажмите на черту — увидите оба значения и сможете поправить прочтение. Округление и отброшенные знаки (0,33 для 1/3) ошибкой не считаются, а если почерк можно прочитать по-разному, черты не будет. Стирается ластиком.", "If the sides of a chain “… = … = …” or of an equality of numbers (2·3 = 7) are not equal, the “=” is crossed out in red. Tap the stroke to see both values and fix the reading. Rounding and cut digits (0.33 for 1/3) are not errors, and if the handwriting can be read more than one way there is no stroke. Erase it with the eraser."),
+            tr("Единицы в подстановке", "Units when putting values in") to tr("С включёнными единицами значения с единицами подставляются и считаются: F = 10 Н, m = 2 кг, ниже F/m = даст 5 м/с².", "With units on, values with units are put in and worked out: F = 10 N, m = 2 kg, then F/m = gives 5 m/s²."),
+        ),
+    ),
+    Topic(
         tr("Новое в 0.98", "What's new in 0.98"),
         listOf(
             tr("Перенос выкладки", "Working carried over") to tr("Если строка кончается на «=», а следующая начинается с «=», это одна цепочка: ответ появится только у последнего «=».", "If a line ends with “=” and the next one starts with “=”, it is one chain: the answer appears only at the last “=”."),

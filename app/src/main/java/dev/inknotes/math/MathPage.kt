@@ -36,6 +36,13 @@ class PageAnswer(
      * writer sees it was read. Not an answer: stands and tests leave it out, as [missing].
      */
     val repeated: Boolean = false,
+    /**
+     * Not an answer but a check: the two sides of this "=" (a link of working) are not equal,
+     * however the strokes can be read. Drawn as a red stroke through the "=" ([span] wide),
+     * [answer] says both values ("10 ≠ 12").
+     */
+    val mismatch: Boolean = false,
+    val span: Float = 0f,
 ) {
     val unsure get() = others.isNotEmpty()
 
@@ -188,6 +195,8 @@ object MathPage {
         // Equations outside a "{" (x³ = 6x² − 12x + 11): solved when one unknown is left.
         val single = ArrayList<Def>()
         val trailing = ArrayList<Pair<Int, List<Ink>>>()
+        // Every "=" with both sides read: checked whether they are equal (links of working).
+        val links = ArrayList<Link>()
         // Graphs expected (y = …, f(x) = …, z = …) whose right side did not read.
         val noGraph = ArrayList<Triple<Int, List<Ink>, List<Ink>>>()
         for ((i, eq) in ordered.withIndex()) {
@@ -223,6 +232,7 @@ object MathPage {
                 if (graphParam(l) != null || surface) noGraph += Triple(i, left, right)
                 continue
             }
+            if (graphParam(l) == null && !surface) links += Link(eq, i, l, r, left, right, pl != null && pr != null)
             // The same reading, the thresholds moved: for "unsure" (an equation is solved only
             // when read the same; a side laid out the same is taken as it was).
             val again = { shift: MathLayout.Shift ->
@@ -275,8 +285,18 @@ object MathPage {
             val eq = ordered[i]
             // An "=" ending its line, the next line starting with "=" again: the working goes on
             // there, and only its last "=" is asked.
-            if (continued(eq, eqs, rest)) {
+            val next = continuation(eq, eqs, rest)
+            if (next != null) {
                 trace?.invoke("continued on the next line")
+                // The link across the lines: what ends this line = what starts the next.
+                val right = side(next, 1, eqs, rest, limit = null)
+                if (left.size <= MAX_SIDE && right.size <= MAX_SIDE) {
+                    val pl = pin(left)
+                    val pr = pin(right)
+                    val l = pl ?: read(left, eq.h, eq.cy, reader, Prefer.NUMBERS)
+                    val r = pr ?: read(right, next.h, next.cy, reader, Prefer.NUMBERS)
+                    if (l != null && r != null) links += Link(eq, i, l, r, left, right, pl != null && pr != null, across = true)
+                }
                 continue
             }
             val known = { name: String -> definedNames.any { it.equals(name, ignoreCase = true) } }
@@ -554,10 +574,128 @@ object MathPage {
             }.getOrNull() ?: continue
             out += PageAnswer(right.maxOf { it.right } + 1.0f * a.h, a.cy, a.h, Answer.Text(listOf(text)))
         }
+        out += mismatches(links, defs.map { it.index to (it.left to it.right) }, eqs, reader)
         // Erased by the writer (an answer or a graph): gone while its "=" is the same strokes.
         for (a in out) a.key = a.fix?.equals?.takeIf { it.isNotEmpty() }?.let(Correct::fingerprint)
         if (pinned.isEmpty()) return out
         return out.filter { a -> a.key?.let { pinned[hideKey(it)] } == null }
+    }
+
+    /** Both sides of an "=", as read ([pinned]: both set by hand), for checking they are equal. */
+    private class Link(
+        val eq: Equals,
+        val index: Int,
+        val l: Expr,
+        val r: Expr,
+        val leftInk: List<Ink>,
+        val rightInk: List<Ink>,
+        val pinned: Boolean,
+        /** The "=" ending a line and the one starting the next. */
+        val across: Boolean = false,
+    )
+
+    /**
+     * Links of working whose sides are not equal: a red stroke through their "=". Checked are
+     * links of a chain (F = ma = 2·5 = 10, or carried to the next line) and equalities of
+     * numbers alone (2·3 = 6); not an equation (2x + 5 = 0) nor a definition (a = 5). A letter
+     * counts with its value written above. Not equal means: however either side can be read
+     * (other readings, the layout's moved thresholds), not even rounded to the written last
+     * digit (0,33 for 1/3 is equal; 1,2·10³ for 1234 too).
+     */
+    private fun mismatches(links: List<Link>, defs: List<Pair<Int, Pair<Expr, Expr>>>, eqs: List<Equals>, reader: RunReader): List<PageAnswer> {
+        val out = ArrayList<PageAnswer>()
+        for (k in links.take(MAX_CHECKS)) {
+            if (Calc.isDefinition(k.l)) continue
+            val lettered = runCatching { Algebra.freeVars(k.l).isNotEmpty() || Algebra.freeVars(k.r).isNotEmpty() }.getOrDefault(true)
+            if (lettered && !k.across && !chained(k.eq, eqs)) continue
+            // Values from above only: a = 2 written later is another problem's.
+            val env = Env()
+            for ((i, d) in defs) if (i < k.index) runCatching { Calc.define(d.first, d.second, env) }
+            if (!Parser.units && (Calc.unknowns(k.l, env).isNotEmpty() || Calc.unknowns(k.r, env).isNotEmpty())) continue
+            val a = Units.quantity(inRadians(k.l), env) ?: continue
+            val b = Units.quantity(inRadians(k.r), env) ?: continue
+            if (a.dim != b.dim) continue
+            if (same(a.v, b.v, step(k.l, env) + step(k.r, env))) continue
+            // Read otherwise, could the two be equal? Then it is the reading, not the working.
+            if (!k.pinned && readsEqual(k, env, reader)) {
+                trace?.invoke("link ${Printer.expr(k.l)} = ${Printer.expr(k.r)}: unequal, but equal when read otherwise")
+                continue
+            }
+            trace?.invoke("link ${Printer.expr(k.l)} = ${Printer.expr(k.r)}: ${a.v} ≠ ${b.v}")
+            val text = runCatching { "${Units.show(a, k.l)} ≠ ${Units.show(b, k.r)}" }.getOrDefault("≠")
+            val eq = k.eq
+            out += PageAnswer(
+                eq.left, eq.cy, eq.h, Answer.Text(listOf(text)),
+                fix = Fix(k.leftInk, k.rightInk, listOf(eq.top, eq.bottom) + eq.extra, eq.h, eq.cy, env, leftRead = k.l, rightRead = k.r),
+                mismatch = true, span = eq.right - eq.left,
+            )
+        }
+        return out
+    }
+
+    /** Whether [a] and [b] differ by no more than [slack] (how far the writing lets them be off: [step]), or as doubles. */
+    private fun same(a: Double, b: Double, slack: Double): Boolean =
+        abs(a - b) <= slack * (1 + 1e-6) + 1e-9 * max(1.0, max(abs(a), abs(b)))
+
+    /**
+     * How far [e] may be off for how it was written, in SI: a written result (29,4) or a term of
+     * working (7,18 + 11,88) is the value rounded or cut to its last digit, so one unit of it
+     * (the owner cuts: 6,4167 written 6,41); carried through sums and products. Whole numbers in
+     * working are exact (2·3); a whole number alone is a result rounded to one (10/3 = 3).
+     * Scaled by units and powers of ten (1,2·10³: 100; 5 км: 1000 m).
+     */
+    private fun step(e: Expr, env: Env): Double {
+        // Under a half for a whole number: two written whole numbers that differ (6 = 7) are never equal.
+        if (e is Expr.Num) return if (e.v == Math.rint(e.v)) 0.49 else lastDigit(e.v)
+        return runCatching { slack(e, env) }.getOrDefault(0.0)
+    }
+
+    private fun slack(e: Expr, env: Env): Double = when (e) {
+        is Expr.Num -> if (e.v == Math.rint(e.v)) 0.0 else lastDigit(e.v)
+        is Expr.Add -> e.terms.sumOf { slack(it, env) }
+        is Expr.Mul -> {
+            val v = Units.quantity(e, env)?.v ?: 0.0
+            abs(v) * e.factors.sumOf { f ->
+                val fv = Units.quantity(f, env)?.v ?: return@sumOf 0.0
+                if (fv == 0.0) 0.0 else slack(f, env) / abs(fv)
+            }
+        }
+        is Expr.Pow -> {
+            val n = (e.exp as? Expr.Num)?.v ?: Units.quantity(e.exp, env)?.takeIf { it.dim.none && Algebra.freeVars(e.exp).isEmpty() }?.v
+            val b = Units.quantity(e.base, env)?.v
+            if (n == null || b == null || b == 0.0) 0.0 else abs(Numeric.pow(abs(b), n)) * abs(n) * slack(e.base, env) / abs(b)
+        }
+        else -> 0.0
+    }
+
+    /** 10^−k for the fewest decimals k that write [v] (2,5: 0,1; 1200: 1). */
+    private fun lastDigit(v: Double): Double {
+        var p = 1.0
+        for (k in 0..9) {
+            if (abs(v * p - Math.rint(v * p)) < 1e-6 * max(1.0, abs(v * p)) * 1e-3) return 1 / p
+            p *= 10
+        }
+        return 1 / p
+    }
+
+    /**
+     * The check cannot be trusted to the reading: some other reading of either side ([MAX_READINGS],
+     * the layout's moved thresholds) makes them equal, or a side has readings of other values
+     * (a fraction read two ways: which is written is not known).
+     */
+    private fun readsEqual(k: Link, env: Env, reader: RunReader): Boolean {
+        val eq = k.eq
+        fun values(ink: List<Ink>, first: Expr, h: Float, cy: Float): List<Pair<Double, Double>> {
+            val all = LinkedHashSet<Expr>()
+            all += first
+            runCatching { all += readings(ink, h, cy, reader, Prefer.NUMBERS) }
+            for (s in MathLayout.Shift.entries) if (s != MathLayout.Shift.NONE) runCatching { read(ink, h, cy, reader, Prefer.NUMBERS, shift = s)?.let { all += it } }
+            return all.mapNotNull { e -> Units.quantity(inRadians(e), env)?.let { q -> q.v to step(e, env) } }
+        }
+        val ls = values(k.leftInk, k.l, eq.h, eq.cy)
+        val rs = values(k.rightInk, k.r, eq.h, eq.cy)
+        fun ambiguous(vs: List<Pair<Double, Double>>) = vs.any { (a, sa) -> !same(a, vs[0].first, max(sa, vs[0].second)) }
+        return ambiguous(ls) || ambiguous(rs) || ls.any { (a, sa) -> rs.any { (b, sb) -> same(a, b, sa + sb) } }
     }
 
     /** The pin that keeps the answer of the "=" with [key] erased. */
@@ -910,16 +1048,16 @@ object MathPage {
      * where the working is carried over): an "=" below, within two and a half lines, at the
      * start of its line (under the start of [eq]'s, nothing before it), with something after it.
      */
-    private fun continued(eq: Equals, eqs: List<Equals>, ink: List<Ink>): Boolean = eqs.any { o ->
-        if (o === eq) return@any false
+    private fun continuation(eq: Equals, eqs: List<Equals>, ink: List<Ink>): Equals? = eqs.firstOrNull { o ->
+        if (o === eq) return@firstOrNull false
         val h = max(eq.h, o.h)
         val dy = o.cy - eq.cy
-        if (dy < 0.7f * h || dy > 2.5f * h) return@any false
+        if (dy < 0.7f * h || dy > 2.5f * h) return@firstOrNull false
         // At the start of the line, under where [eq]'s line starts (or left of it)…
         val start = ink.filter { it.bottom > eq.cy - 0.6f * h && it.top < eq.cy + 0.6f * h && it.right <= eq.left }.minOfOrNull { it.left } ?: eq.left
-        if (o.left > start + 1.5f * h) return@any false
+        if (o.left > start + 1.5f * h) return@firstOrNull false
         // …and the working goes on after it.
-        if (side(o, 1, eqs, ink, limit = null).isEmpty()) return@any false
+        if (side(o, 1, eqs, ink, limit = null).isEmpty()) return@firstOrNull false
         // The other's line: nothing written before it (whatever of a stroke reaches its height:
         // a small "=" sits low beside tall letters), nor another "=" there.
         ink.none { it.bottom > o.cy - 0.6f * h && it.top < o.cy + 0.6f * h && it.cx < o.left && it.top > eq.bottom.bottom } &&
@@ -1938,6 +2076,9 @@ object MathPage {
     private const val CHAIN_GAP = 12f
 
     private const val HIDE = "hide:"
+
+    /** Links of working checked on a page, at most. */
+    private const val MAX_CHECKS = 120
     private const val RESCUE_READINGS = 6
 
     /** Signs a formula does not start with: a part read from one is the tail of a formula. */

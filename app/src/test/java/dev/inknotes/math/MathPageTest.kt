@@ -125,7 +125,7 @@ class MathPageTest {
         s.glyph("x", 166f, 106f, 12f, 18f)
         s.dash(184f, 112f, 12f)
         s.glyph("3", 202f, 100f)
-        assertEquals("x = 3", s.answers().filter { !it.missing && !it.repeated }.joinToString { text(it) })
+        assertEquals("x = 3", s.answers().filter { !it.missing && !it.repeated && !it.mismatch }.joinToString { text(it) })
     }
 
     @Test
@@ -165,7 +165,7 @@ class MathPageTest {
         s.dash(130f, 99f, 13f, null)
         s.dash(130f, 109f, 11f, null)
         assertTrue(s.answers().none { !it.missing })
-        val off = with({ Tune.letterBars = it }, { Tune.letterBars }, 0f) { s.answers().filter { !it.missing && !it.repeated } }
+        val off = with({ Tune.letterBars = it }, { Tune.letterBars }, 0f) { s.answers().filter { !it.missing && !it.repeated && !it.mismatch } }
         assertEquals("without the rule the bars are an =", "7", off.joinToString { text(it) })
     }
 
@@ -1082,5 +1082,70 @@ class MathPageTest {
         t.write("2+3", 100f, 100f)
         t.equals(173f, 101f, 19f)
         assertEquals(listOf("5"), MathPage.analyze(t.strokes, t.reader(), pinned = mapOf(MathPage.hideKey(key) to "1")).filter { !it.missing }.map { text(it) })
+    }
+
+    /** One line: [left] "=" [right] (each a block read as written), at [cy]. */
+    private fun Sheet.line(left: String, right: String?, cy: Float, x: Float = 100f) {
+        glyph(left, x, cy - 12f, 16f * left.length, 24f)
+        val ex = x + 16f * left.length + 14f
+        equals(ex, cy)
+        if (right != null) glyph(right, ex + 32f, cy - 12f, 16f * right.length, 24f)
+    }
+
+    @Test
+    fun unequalLinksOfWorkingAreCrossedOut() {
+        fun marks(build: Sheet.() -> Unit): List<String> {
+            val s = Sheet()
+            s.build()
+            return s.answers().filter { it.mismatch }.map { text(it) }
+        }
+        // Numbers alone: 2·3 = 7 is wrong, 2·3 = 6 is right.
+        assertEquals("check 1", 1, marks { line("2*3", "7", 100f) }.size)
+        assertEquals("check 2", emptyList<String>(), marks { line("2*3", "6", 100f) })
+        // To the written last digit, rounded or cut: 1/3 = 0,33, 2/3 = 0,7 and 0,6 are equal; 2/3 = 0,5 is not.
+        assertEquals("check 3", emptyList<String>(), marks { line("1/3", "0,33", 100f) })
+        assertEquals("check 4", emptyList<String>(), marks { line("2/3", "0,7", 100f) })
+        assertEquals("check 5", emptyList<String>(), marks { line("2/3", "0,6", 100f) })
+        assertEquals("check 6", 1, marks { line("2/3", "0,5", 100f) }.size)
+        // Terms cut to the last digit, then added (the owner's 7,18 + 11,88 for 19,067).
+        assertEquals("check 7", emptyList<String>(), marks { line("7,1834+11,8841", "7,18+11,88", 100f) })
+        // An equation and a definition are not claims: 2x + 5 = 0, a = 5.
+        assertEquals("check 8", emptyList<String>(), marks { line("2x+5", "0", 100f) })
+        assertEquals("check 9", emptyList<String>(), marks { line("x", "3", 60f); line("x", "5", 100f) })
+        // A link of a chain with letters, a written above: a = 2; 3a = 6 = 7 (only 6 = 7).
+        val chain = marks {
+            line("a", "2", 60f)
+            glyph("3a", 100f, 88f, 32f, 24f); equals(146f, 100f); glyph("6", 178f, 88f); equals(206f, 100f); glyph("7", 238f, 88f)
+        }
+        assertEquals("check 10", 1, chain.size)
+        // Carried to the next line: 2·3 = (next line) = 7.
+        assertEquals("check 11", 1, marks {
+            glyph("2*3", 100f, 88f, 48f, 24f); equals(162f, 100f)
+            equals(100f, 160f); glyph("7", 132f, 148f)
+        }.size)
+    }
+
+    @Test
+    fun aMisreadingThatWouldBeEqualIsNotCrossedOut() {
+        // 68·51 = 3468, the 1 of 51 read first as 7: 68·57 = 3876 ≠ 3468, but read otherwise equal.
+        val s = Sheet()
+        s.line("68*51", "3468", 100f)
+        val a = s.answers(mapOf("68*51" to listOf("68*57", "68*51")))
+        assertTrue(a.none { it.mismatch })
+    }
+
+    @Test
+    fun valuesWithUnitsArePutIn() {
+        Parser.units = true
+        try {
+            val s = Sheet()
+            s.line("F", "10H", 60f)
+            s.line("m", "2kg", 110f)
+            s.line("F/m", null, 160f)
+            val a = s.answers().filter { !it.missing && it.y > 140f }.single()
+            assertEquals("5 м/с²", text(a))
+        } finally {
+            Parser.units = false
+        }
     }
 }
