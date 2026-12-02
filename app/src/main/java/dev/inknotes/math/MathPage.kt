@@ -1651,9 +1651,12 @@ object MathPage {
             val gap = b.cy - a.cy
             val overlap = min(a.right, b.right) - max(a.left, b.left)
             if (overlap < 0.55f * min(a.width, b.width)) continue
-            if (min(a.width, b.width) < 0.45f * w) continue
-            // A tiny "=" (lines 3–5 px) has its lines farther apart than they are long.
-            val tiny = w < 6f && max(a.height, b.height) < 0.35f * w && gap <= 1.2f * w
+            // A tiny "=" (lines 2–7 px, two pen taps) is flat but uneven: its lines may be farther
+            // apart than they are long, and one shorter (R_c = 5 written small in a column).
+            val flat = max(a.height, b.height) < 0.35f * w
+            val tinyEq = Tune.tinyUneven > 0f && w < 8f && flat && max(a.height, b.height) < 0.2f * w + 0.3f
+            if (min(a.width, b.width) < (if (tinyEq) 0.35f else 0.45f) * w) continue
+            val tiny = (w < 6f && flat && gap <= 1.2f * w) || (tinyEq && gap <= 1.9f * max(w, 3f))
             if (gap < 0.1f * w || (gap > 0.85f * w && !tiny) || gap < max(a.height, b.height) * 0.6f) {
                 if (gap < w) trace?.invoke("  pair at ${a.cx.toInt()},${a.cy.toInt()}: gap $gap w $w heights ${a.height},${b.height}")
                 continue
@@ -1760,7 +1763,9 @@ object MathPage {
         val s = withoutHooks(stroke)
         // A short dash written a little slanted has a box only about twice as wide as high;
         // its slope is checked below.
-        if (s.width !in MIN_EQ_WIDTH..MAX_EQ_WIDTH || s.width < 1.25f * max(s.height, 0.5f)) return false
+        // 2 px will do when very flat (a pen tap drawn sideways), not a dot of multiplication.
+        val shortest = if (Tune.tinyUneven > 0f && s.height < 0.25f * s.width) 2.0f else MIN_EQ_WIDTH
+        if (s.width !in shortest..MAX_EQ_WIDTH || s.width < 1.25f * max(s.height, 0.5f)) return false
         val dy = s.ys.last() - s.ys[0]
         val dx = s.xs.last() - s.xs[0]
         // A tiny dash (the owner's "=" of 3–5 px) is a couple of points: its slope means little.

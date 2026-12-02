@@ -1148,4 +1148,21 @@ class MathPageTest {
             Parser.units = false
         }
     }
+
+    @Test
+    fun tinyUnevenEqualsInAColumnAreFound() {
+        // The owner's "Дано" written small (as on his page): R_p = 1, R_c = 5, γ_c = 1, the "="
+        // of pen taps 2–7 px, one line shorter, farther apart than long.
+        val s = Sheet()
+        fun flat(x: Float, y: Float, w: Float) = s.add(null, listOf(x, x + w / 2, x + w), listOf(y, y + 0.2f, y + 0.1f))
+        flat(744f, 60.3f, 5.9f); flat(745f, 63.9f, 4.8f)
+        flat(746f, 83.4f, 2.85f); flat(745f, 87.1f, 6.55f)
+        flat(747f, 107.8f, 2.2f); flat(747f, 112.6f, 2.85f)
+        assertEquals(3, MathPage.findEquals(s.strokes).size)
+        // Two dots one over the other (a colon, a ratio) are not an "=".
+        val c = Sheet()
+        c.add(null, listOf(300f, 301.5f, 302.5f), listOf(100f, 101f, 102f))
+        c.add(null, listOf(300f, 301.5f, 302.5f), listOf(106f, 107f, 108f))
+        assertEquals(0, MathPage.findEquals(c.strokes).size)
+    }
 }
