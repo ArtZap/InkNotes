@@ -70,6 +70,9 @@ jobs:
             adb shell mkdir -p /sdcard/Android/data/dev.inknotes/files/level1
             adb push formulas.tsv /sdcard/Android/data/dev.inknotes/files/level1/formulas.tsv
             adb shell am instrument -w -e class dev.inknotes.math.SymbolReadTest dev.inknotes.test/dev.inknotes.InkTestRunner || true
+            adb shell am instrument -w -e class dev.inknotes.math.SecondVoiceTest dev.inknotes.test/dev.inknotes.InkTestRunner || true
+            adb pull /sdcard/Android/data/dev.inknotes/files/level0/second-voice.txt second-voice.txt || true
+            cat second-voice.txt || true
             adb shell am instrument -w -e class dev.inknotes.math.FormulaReadTest dev.inknotes.test/dev.inknotes.InkTestRunner || true
             # The math checks on two real pages, in Russian and in English: every answer as before.
             # This one blocks: a change in the layout that turns a user's answer is a regression.
