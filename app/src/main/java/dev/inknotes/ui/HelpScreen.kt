@@ -45,6 +45,14 @@ private class Topic(val title: String, val entries: List<Pair<String, String>>)
 
 private val TOPICS = listOf(
     Topic(
+        tr("Новое в 0.98", "What's new in 0.98"),
+        listOf(
+            tr("Перенос выкладки", "Working carried over") to tr("Если строка кончается на «=», а следующая начинается с «=», это одна цепочка: ответ появится только у последнего «=».", "If a line ends with “=” and the next one starts with “=”, it is one chain: the answer appears only at the last “=”."),
+            tr("Буквы без значений", "Letters without values") to tr("Известные значения (m = 2 выше на странице) подставляются, остальные буквы остаются: F/m = даст F/2. Если не известно ничего, формула повторяется серым — видно, что она прочитана. Какой переменной не хватает, пишет окно «Как прочитано».", "Known values (m = 2 above on the page) are put in, other letters stay: F/m = gives F/2. If nothing is known, the formula is repeated in grey, so you see it was read. The “How it was read” window says which variable has no value."),
+            tr("Стереть ответ", "Erase an answer") to tr("Ответ или график после «=» стирается ластиком и больше не появляется. Чтобы вернуть, перепишите это «=».", "An answer or a graph after “=” can be erased with the eraser and does not come back. To bring it back, write that “=” again."),
+        ),
+    ),
+    Topic(
         tr("Новое в 0.97", "What's new in 0.97"),
         listOf(
             tr("Новая страница потягиванием", "New page by pulling") to tr("В конце последней страницы протяните пальцем вверх дальше упора и держите: внизу появится кружок с плюсом, он заполнится — и добавится новая страница. Отпустите раньше — ничего не произойдёт.", "At the end of the last page, pull up with a finger past the stop and hold: a ring with a plus appears at the bottom and fills, and a new page is added. Let go sooner and nothing happens."),

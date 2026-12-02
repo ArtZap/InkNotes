@@ -217,8 +217,8 @@ object Correct {
         val l = MathPage.parseText(left) ?: return unreadable(left)
         return try {
             if (right == null) {
-                val a = Calc.evaluate(l, env) ?: return Outcome(null, tr("Здесь нечего считать", "Nothing to compute here"))
-                return Outcome(a, null)
+                val a = Calc.evaluateOrRepeat(l, env) ?: return Outcome(null, tr("Здесь нечего считать", "Nothing to compute here"))
+                return Outcome(a, Calc.unknownsNote(l, env))
             }
             val r = MathPage.parseText(right) ?: return unreadable(right)
             val param = MathPage.graphParam(l)

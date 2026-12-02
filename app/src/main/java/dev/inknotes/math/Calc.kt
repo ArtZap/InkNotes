@@ -170,6 +170,38 @@ object Calc {
         return Answer.Text(listOf(text))
     }
 
+    /** Letters of [e] that have no value with [env] (after its definitions are put in), in order. */
+    fun unknowns(e: Expr, env: Env): List<String> =
+        runCatching { Algebra.freeVars(resolve(e, env, emptySet(), Flags())).toList() }.getOrDefault(emptyList())
+
+    /** Why [e] keeps letters: "no value found for m". Null when every letter has one. */
+    fun unknownsNote(e: Expr, env: Env): String? {
+        val u = unknowns(e, env).ifEmpty { return null }.joinToString(", ")
+        return if (unknowns(e, env).size == 1) tr("Не найдено значение переменной $u", "No value found for $u")
+        else tr("Не найдены значения переменных $u", "No values found for $u")
+    }
+
+    /**
+     * [e] worked out with [env]; when nothing of it can be (all its letters lack values), [e]
+     * as read, so the writer sees it was read. Null only when there is nothing at all.
+     */
+    fun evaluateOrRepeat(e: Expr, env: Env): Answer? =
+        evaluate(e, env) ?: withValues(e, env) ?: if (unknowns(e, env).isNotEmpty()) runCatching { Answer.Text(listOf(Printer.expr(e))) }.getOrNull() else null
+
+    /**
+     * [e] with the values of its letters that have one put in, the rest left (F/m with m = 2:
+     * F/2), when [evaluate] gives nothing because the result reads as [e] did. Null when no
+     * letter of [e] has a value.
+     */
+    fun withValues(e: Expr, env: Env): Answer? {
+        if (Algebra.freeVars(e).none { env.variable(it) != null }) return null
+        return runCatching {
+            val r = resolve(e, env, emptySet(), Flags())
+            if (Algebra.freeVars(r).isEmpty() || containsMatrix(r)) return@runCatching null
+            Answer.Text(listOf(Printer.expr(Algebra.simplify(r))))
+        }.getOrNull()
+    }
+
     /**
      * The graph of `y = [right]` (or `f([param]) = [right]`) when, with the page's definitions,
      * it is a formula in one letter (x²−3, sin x, a·x with a defined); null otherwise.

@@ -131,6 +131,9 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
         /** A finger tapped an answer after "=": show how it was found. */
         fun onAnswerTapped(answer: PageAnswer) {}
 
+        /** The eraser went over [answer] (a result or a graph after an "="): it is to stay away. */
+        fun onAnswerErased(page: Int, answer: PageAnswer) {}
+
         /** A finger tapped the number of a = 3 on page [page]: its scale. */
         fun onKnobTapped(page: Int, knob: Knob) {}
 
@@ -2159,6 +2162,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
     private fun startErase(e: MotionEvent, index: Int) {
         val doc = doc(activePage) ?: return
         doc.beginSession()
+        erasedAnswers.clear()
         trimmedNow.clear()
         trimLines.clear()
         activePointerId = e.getPointerId(index)
@@ -2177,9 +2181,15 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
         showCursor(activePage, x, y)
     }
 
+    /** Answers the eraser went over in this stroke of it (each told once). */
+    private val erasedAnswers = HashSet<PageAnswer>()
+
     private fun eraseSegment(ax: Float, ay: Float, bx: Float, by: Float) {
         val doc = doc(activePage) ?: return
         val r = eraserRadius()
+        for (a in pageLayer.answersNear(activePage, ax, ay, bx, by, r)) {
+            if (erasedAnswers.add(a)) listener?.onAnswerErased(activePage, a)
+        }
         var changed = false
         val strokes: List<PageStroke>
         val fills: List<PageFill>
@@ -4035,8 +4045,8 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
                     a.error && dark -> 0xFFE57373.toInt()
                     a.error -> 0xFFC62828.toInt()
                     // Unsure (the formula reads two ways): grey, with a "?" after it.
-                    a.unsure && dark -> 0xFF9AA0A6.toInt()
-                    a.unsure -> 0xFF80868B.toInt()
+                    (a.unsure || a.repeated) && dark -> 0xFF9AA0A6.toInt()
+                    a.unsure || a.repeated -> 0xFF80868B.toInt()
                     dark -> 0xFF82AAFF.toInt()
                     else -> ANSWER_COLOR
                 }
@@ -4316,6 +4326,12 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
         private val answerBounds = java.util.WeakHashMap<PageAnswer, RectF>()
 
         private fun bounds(a: PageAnswer): RectF = answerBounds.getOrPut(a) { RectF() }
+
+        /** Answers that can be erased (with an "=" of their own) shown near the segment [ax]…[by]. */
+        fun answersNear(page: Int, ax: Float, ay: Float, bx: Float, by: Float, r: Float): List<PageAnswer> =
+            source?.answers(page)?.filter { a ->
+                a.key != null && answerBounds[a]?.let { b -> PageEdits.segmentNear(b, ax, ay, bx, by, r) } == true
+            }.orEmpty()
 
         fun answerAt(page: Int, x: Float, y: Float, slop: Float): PageAnswer? =
             source?.answers(page)?.firstOrNull { a ->

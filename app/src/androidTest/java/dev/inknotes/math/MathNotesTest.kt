@@ -123,7 +123,7 @@ class MathNotesTest {
         var result: List<PageAnswer> = emptyList()
         instrumentation.runOnMainSync {
             math.analyze("test", strokes, 1000f) {
-                result = it.filter { a -> !a.missing }
+                result = it.filter { a -> !a.missing && !a.repeated }
                 done.countDown()
             }
         }

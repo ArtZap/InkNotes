@@ -57,7 +57,7 @@ object FormulaJudge {
         if (f.pageWant.isEmpty()) return null
         if (f.kind.startsWith(EQUATION)) return equation(f, reader)
         val (all, x0) = onPage(f)
-        val a = runCatching { MathPage.analyze(all, reader, 4000f) }.getOrDefault(emptyList()).filter { !it.missing }
+        val a = runCatching { MathPage.analyze(all, reader, 4000f) }.getOrDefault(emptyList()).filter { !it.missing && !it.repeated }
             .firstOrNull { it.x > x0 && abs(it.y - f.pageAx) < f.h }
         val text = (a?.answer as? Answer.Text)?.lines?.joinToString(";")
         return when {
@@ -74,7 +74,7 @@ object FormulaJudge {
      * them), in any order.
      */
     private fun equation(f: Formula, reader: RunReader): String {
-        val a = runCatching { MathPage.analyze(f.strokes, reader, 4000f) }.getOrDefault(emptyList()).filter { !it.missing }.firstOrNull()
+        val a = runCatching { MathPage.analyze(f.strokes, reader, 4000f) }.getOrDefault(emptyList()).filter { !it.missing && !it.repeated }.firstOrNull()
         val text = (a?.answer as? Answer.Text)?.lines ?: return "NONE"
         if (a.error) return "NONE"
         if (a.unsure) return "UNSURE"
