@@ -56,7 +56,7 @@ object ReadOptions {
         val glyphPauses: Boolean = false,
         val ruVoice: Boolean = false,
     ) {
-        override fun toString() = listOf(signAlternatives, glyphByGlyph, oneFirst, byCost, mathFirst, fromOrigin, glyphPauses, ruVoice).joinToString("") { if (it) "1" else "0" }
+        override fun toString() = listOf(signAlternatives, glyphByGlyph, oneFirst, byCost, mathFirst, fromOrigin, glyphPauses).joinToString("") { if (it) "1" else "0" } + if (ruVoice) "r" else ""
     }
 
     fun get() = Setting(signAlternatives, glyphByGlyph, oneFirst, byCost, mathFirst, fromOrigin, glyphPauses, ruVoice)
