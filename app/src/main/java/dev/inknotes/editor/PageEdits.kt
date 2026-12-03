@@ -45,10 +45,7 @@ object PageEdits {
     private const val MIN_BRUSH = 0.2f
     private const val MAX_BRUSH = 500f
 
-    fun bounds(s: PageStroke): RectF? {
-        val b = s.stroke.shape.computeBoundingBox() ?: return null
-        return RectF(b.xMin, b.yMin, b.xMax, b.yMax)
-    }
+    fun bounds(s: PageStroke): RectF? = s.strokeBounds()?.let(::RectF)
 
     fun distanceToSegment(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float {
         val dx = bx - ax
@@ -83,7 +80,7 @@ object PageEdits {
     // ------------------------------------------------------------ eraser
 
     fun strokeTouched(s: PageStroke, ax: Float, ay: Float, bx: Float, by: Float, r: Float): Boolean {
-        val b = bounds(s) ?: return false
+        val b = s.strokeBounds() ?: return false
         if (!segmentNear(b, ax, ay, bx, by, r)) return false
         val inputs = s.stroke.inputs
         val reach = r + s.stroke.brush.size / 2
@@ -112,7 +109,7 @@ object PageEdits {
      * so long, sparsely sampled segments are cut where touched, not at their endpoints.
      */
     fun splitStroke(s: PageStroke, ax: Float, ay: Float, bx: Float, by: Float, r: Float): List<PageStroke>? {
-        val b = bounds(s) ?: return null
+        val b = s.strokeBounds() ?: return null
         if (!segmentNear(b, ax, ay, bx, by, r)) return null
         val reach = r + s.stroke.brush.size / 2
         val dense = resample(s.stroke, max(reach / 3f, 0.5f))

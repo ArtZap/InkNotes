@@ -4,7 +4,6 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
-import android.graphics.Rect
 import android.graphics.RectF
 import android.os.Handler
 import android.os.Looper
@@ -16,7 +15,6 @@ import dev.inknotes.data.PageImage
 import dev.inknotes.data.PageStroke
 import java.util.Collections
 import java.util.IdentityHashMap
-import java.util.WeakHashMap
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
@@ -359,11 +357,33 @@ internal class PageCache(private val invalidate: () -> Unit) {
         }
         fun <T : Any> diff(old: List<T>, new: List<T>, bounds: (T) -> RectF?) {
             if (old === new) return
-            val oldSet = identitySet(old)
-            val newSet = identitySet(new)
+            var prefix = 0
+            val minLen = min(old.size, new.size)
+            while (prefix < minLen && old[prefix] === new[prefix]) prefix++
+            var oldEnd = old.size
+            var newEnd = new.size
+            while (oldEnd > prefix && newEnd > prefix && old[oldEnd - 1] === new[newEnd - 1]) {
+                oldEnd--
+                newEnd--
+            }
+            if (prefix == oldEnd && prefix == newEnd) return
+            if (oldEnd == prefix) {
+                for (i in prefix until newEnd) add(bounds(new[i]))
+                return
+            }
+            if (newEnd == prefix) {
+                for (i in prefix until oldEnd) add(bounds(old[i]))
+                return
+            }
+            val oldSet = Collections.newSetFromMap(IdentityHashMap<T, Boolean>((oldEnd - prefix) * 2)).apply {
+                for (i in prefix until oldEnd) add(old[i])
+            }
+            val newSet = Collections.newSetFromMap(IdentityHashMap<T, Boolean>((newEnd - prefix) * 2)).apply {
+                for (i in prefix until newEnd) add(new[i])
+            }
             val before = changed
-            for (x in old) if (x !in newSet) add(bounds(x))
-            for (x in new) if (x !in oldSet) add(bounds(x))
+            for (i in prefix until oldEnd) if (old[i] !in newSet) add(bounds(old[i]))
+            for (i in prefix until newEnd) if (new[i] !in oldSet) add(bounds(new[i]))
             // The same elements in another order (z-order changed): the picture is redone.
             if (changed == before) changed = Int.MAX_VALUE / 2
         }
@@ -411,12 +431,16 @@ internal class PageCache(private val invalidate: () -> Unit) {
         if (!dirty.isEmpty) {
             val first = (dirty.top * e.scale / b.stripPx).toInt().coerceAtLeast(0)
             val last = (dirty.bottom * e.scale / b.stripPx).toInt().coerceAtMost(b.strips.size - 1)
+            val toScreen = Matrix()
             for (n in first..last) {
+                val yOff = -(n * b.stripPx).toFloat()
                 val canvas = Canvas(b.strips[n])
-                canvas.translate(0f, -(n * b.stripPx).toFloat())
+                canvas.translate(0f, yOff)
                 canvas.scale(e.scale, e.scale)
                 canvas.clipRect(dirty)
-                paint(canvas, patcher, e.look, doc.strokes, doc.fills, doc.images, excluded, picture, dirty, Matrix().apply { setScale(e.scale, e.scale) }, null, null)
+                toScreen.setScale(e.scale, e.scale)
+                toScreen.postTranslate(0f, yOff)
+                paint(canvas, patcher, e.look, doc.strokes, doc.fills, doc.images, excluded, picture, dirty, toScreen, null, null)
             }
         }
         e.strokes = doc.strokes
@@ -438,34 +462,84 @@ internal class PageCache(private val invalidate: () -> Unit) {
         val fills = doc.fills
         val images = doc.images
         val ex = identityCopy(excluded)
-        val pictures = images.associate { it.file to picture(it.file) }
+        val pictures = if (images.isEmpty()) emptyMap() else images.associate { it.file to picture(it.file) }
         runCatching {
             exec.execute {
                 // Out of memory at this scale: half of it (a less sharp page beats none).
                 fun draw(at: Float): Tiles? {
                     val w = max(1, (look.width * at).toInt())
                     val h = max(1, (look.height * at).toInt())
-                    var whole: Bitmap? = null
-                    val strips = ArrayList<Bitmap>()
-                    return try {
-                        val full = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888).also { whole = it }
-                        val canvas = Canvas(full)
-                        canvas.scale(at, at)
-                        paint(canvas, renderer, look, strokes, fills, images, ex, { pictures[it] }, null, Matrix().apply { setScale(at, at) }, null, null)
-                        // Mutable strips (a later change is drawn into them).
-                        for (y in 0 until h step STRIP_PX) {
-                            val sh = min(STRIP_PX, h - y)
-                            strips += Bitmap.createBitmap(w, sh, Bitmap.Config.ARGB_8888).also { strip ->
-                                Canvas(strip).drawBitmap(full, Rect(0, y, w, y + sh), Rect(0, 0, w, sh), null)
+                    val stripCount = (h + STRIP_PX - 1) / STRIP_PX
+                    val strips = ArrayList<Bitmap>(stripCount)
+                    val toScreen = Matrix()
+                    val pad = max(2f / at, 2f)
+                    val hasEx = ex.isNotEmpty()
+                    val strokeBuckets = arrayOfNulls<ArrayList<PageStroke>>(stripCount)
+                    val fillBuckets = arrayOfNulls<ArrayList<PageFill>>(stripCount)
+                    val imageBuckets = arrayOfNulls<ArrayList<PageImage>>(stripCount)
+                    fun <T> bucket(item: T, b: RectF?, allIfNull: Boolean, buckets: Array<ArrayList<T>?>) {
+                        val first: Int
+                        val last: Int
+                        if (b == null) {
+                            if (!allIfNull) return
+                            first = 0
+                            last = stripCount - 1
+                        } else {
+                            val topPx = (b.top - pad) * at
+                            val botPx = (b.bottom + pad) * at
+                            if (botPx < 0f || topPx >= h) return
+                            first = (floor(topPx / STRIP_PX).toInt()).coerceIn(0, stripCount - 1)
+                            last = (floor(botPx / STRIP_PX).toInt()).coerceIn(0, stripCount - 1)
+                        }
+                        for (n in first..last) {
+                            var list = buckets[n]
+                            if (list == null) {
+                                list = ArrayList()
+                                buckets[n] = list
                             }
+                            list.add(item)
+                        }
+                    }
+                    for (img in images) if (!hasEx || img !in ex) bucket(img, PageEdits.bounds(img), false, imageBuckets)
+                    for (f in fills) if (!hasEx || f !in ex) bucket(f, f.bounds, false, fillBuckets)
+                    for (s in strokes) {
+                        if (hasEx && s in ex) continue
+                        if (s.kind == InkKind.HIGHLIGHTER || s.kind.isInk) bucket(s, strokeBounds(s), s.dash != null, strokeBuckets)
+                    }
+                    val fillBudget = Hatch.budgetFor(fills.size)
+                    return try {
+                        // Render directly into mutable strips (half the peak memory, no full-page copy).
+                        for (n in 0 until stripCount) {
+                            val y = n * STRIP_PX
+                            val sh = min(STRIP_PX, h - y)
+                            val strip = Bitmap.createBitmap(w, sh, Bitmap.Config.ARGB_8888)
+                            strips += strip
+                            val canvas = Canvas(strip)
+                            canvas.translate(0f, -y.toFloat())
+                            canvas.scale(at, at)
+                            toScreen.setScale(at, at)
+                            toScreen.postTranslate(0f, -y.toFloat())
+                            paint(
+                                canvas,
+                                renderer,
+                                look,
+                                strokeBuckets[n].orEmpty(),
+                                fillBuckets[n].orEmpty(),
+                                imageBuckets[n].orEmpty(),
+                                emptySet(),
+                                { pictures[it] },
+                                null,
+                                toScreen,
+                                null,
+                                null,
+                                fillBudget,
+                            )
                         }
                         Tiles(strips, STRIP_PX)
                     } catch (t: Throwable) {
                         // Nothing half made is kept.
                         for (b in strips) b.recycle()
                         null
-                    } finally {
-                        whole?.recycle()
                     }
                 }
                 var drawnAt = scale
@@ -514,6 +588,7 @@ internal class PageCache(private val invalidate: () -> Unit) {
         toScreen: Matrix,
         pdfDetail: Bitmap?,
         pdfDetailRect: RectF?,
+        fillBudget: Float = Hatch.budgetFor(fills.size),
     ) {
         r.pageWidth = look.width
         r.pageHeight = look.height
@@ -526,15 +601,37 @@ internal class PageCache(private val invalidate: () -> Unit) {
         pdfDetailRect?.let(r.pdfDetailRect::set)
         r.drawBackground(canvas, edgeWidth = 0f)
         fun visible(b: RectF?) = clip == null || (b != null && RectF.intersects(b, clip))
-        for (img in images) if (img !in excluded && visible(PageEdits.bounds(img))) r.drawImage(canvas, img, picture(img.file))
-        r.drawFills(canvas, fills.filter { it !in excluded && visible(it.bounds) }, Hatch.budgetFor(fills.size))
-        val highlights = strokes.filter { it.kind == InkKind.HIGHLIGHTER && it !in excluded && visible(boundsFor(it, clip)) }
-        if (highlights.isNotEmpty()) {
-            r.beginHighlighter(canvas)
-            for (s in highlights) r.drawStroke(canvas, s, toScreen)
-            r.endHighlighter(canvas)
+        val hasExcluded = excluded.isNotEmpty()
+        for (img in images) if ((!hasExcluded || img !in excluded) && visible(PageEdits.bounds(img))) r.drawImage(canvas, img, picture(img.file))
+        if (fills.isNotEmpty()) {
+            val visibleFills = if (clip == null && !hasExcluded) fills else fills.filter { (!hasExcluded || it !in excluded) && visible(it.bounds) }
+            if (visibleFills.isNotEmpty()) r.drawFills(canvas, visibleFills, fillBudget)
         }
-        r.drawInk(canvas, strokes.filter { it.kind.isInk && it !in excluded && visible(boundsFor(it, clip)) }, toScreen)
+        if (strokes.isNotEmpty()) {
+            var highlights: ArrayList<PageStroke>? = null
+            var inks: ArrayList<PageStroke>? = null
+            for (s in strokes) {
+                if (hasExcluded && s in excluded) continue
+                val kind = s.kind
+                if (kind == InkKind.HIGHLIGHTER) {
+                    if (visible(boundsFor(s, clip))) {
+                        if (highlights == null) highlights = ArrayList()
+                        highlights.add(s)
+                    }
+                } else if (kind.isInk) {
+                    if (visible(boundsFor(s, clip))) {
+                        if (inks == null) inks = ArrayList()
+                        inks.add(s)
+                    }
+                }
+            }
+            if (highlights != null) {
+                r.beginHighlighter(canvas)
+                for (s in highlights) r.drawStroke(canvas, s, toScreen)
+                r.endHighlighter(canvas)
+            }
+            if (inks != null) r.drawInk(canvas, inks, toScreen)
+        }
     }
 
     /** Bounds are needed only to cut a patch; a full render does not look at them. */
@@ -548,16 +645,8 @@ internal class PageCache(private val invalidate: () -> Unit) {
     }
 
     companion object {
-        // Main thread only.
-        private val bounds = WeakHashMap<PageStroke, RectF>()
-
-        /** Bounds of a stroke with its glow, remembered: they are asked for every frame when zoomed in. */
-        fun strokeBounds(s: PageStroke): RectF? {
-            bounds[s]?.let { return it }
-            val b = Neon.withGlow(s, PageEdits.bounds(s) ?: return null)
-            bounds[s] = b
-            return b
-        }
+        /** Bounds of a stroke with its glow, cached on [PageStroke] (thread-safe). */
+        fun strokeBounds(s: PageStroke): RectF? = s.glowBounds(Neon::withGlow)
 
         private fun <T : Any> identitySet(list: List<T>): MutableSet<T> =
             Collections.newSetFromMap(IdentityHashMap<T, Boolean>(list.size * 2)).apply { addAll(list) }

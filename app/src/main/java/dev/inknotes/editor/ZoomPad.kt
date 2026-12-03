@@ -69,6 +69,7 @@ class ZoomPad(context: Context, private val host: PageEditorView) : FrameLayout(
     init {
         addView(surface, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(ink, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        ink.eagerInit()
         contentDescription = tr("Окно увеличения", "Zoom window")
     }
 
