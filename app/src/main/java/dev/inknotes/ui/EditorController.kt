@@ -447,9 +447,14 @@ class EditorController(
     private var mathQuietUntil = 0L
 
     // One history for the whole notebook: which page to undo/redo next.
-    /** History steps: the pages each step changed (more than one when a selection moved between pages). */
-    private val undoPages = ArrayDeque<List<String>>()
-    private val redoPages = ArrayDeque<List<String>>()
+    private class HiddenAnswer(val pageId: String, val hideKey: String, val answer: PageAnswer)
+    private class HistoryStep(val pages: List<String>, val hidden: List<HiddenAnswer> = emptyList()) {
+        val isEmpty get() = pages.isEmpty() && hidden.isEmpty()
+    }
+
+    /** History steps: pages edited and/or answers erased (more than one page when a selection moved between pages). */
+    private val undoPages = ArrayDeque<HistoryStep>()
+    private val redoPages = ArrayDeque<HistoryStep>()
 
     /** Pages edited inside [editsTogether], recorded as one step at its end. */
     private var group: MutableList<String>? = null
@@ -1322,7 +1327,7 @@ class EditorController(
         }
         // Undo steps of the moved pages would put the writing back where the PDF no longer is.
         for (history in listOf(undoPages, redoPages)) {
-            val kept = history.map { step -> step.filter { it !in moves } }.filter { it.isNotEmpty() }
+            val kept = history.map { step -> HistoryStep(step.pages.filter { it !in moves }, step.hidden) }.filter { !it.isEmpty }
             history.clear()
             history.addAll(kept)
         }
@@ -2084,16 +2089,21 @@ class EditorController(
      */
     override fun onAnswerErased(page: Int, answer: PageAnswer) {
         val key = answer.key ?: return
-        math.fixes.pin(dev.inknotes.math.MathPage.hideKey(key), "1")
+        val hideKey = dev.inknotes.math.MathPage.hideKey(key)
+        math.fixes.pin(hideKey, "1")
         val pageId = mathAnswers.entries.firstOrNull { (_, list) -> list.any { it === answer } }?.key
+            ?: notebook.pageIds.getOrNull(page)
         // Gone from the page at once, not when the page is read again.
-        if (pageId != null) mathAnswers[pageId] = mathAnswers[pageId].orEmpty().filter { it !== answer }
+        if (pageId != null) {
+            mathAnswers[pageId] = mathAnswers[pageId].orEmpty().filter { it !== answer }
+            record(HistoryStep(emptyList(), listOf(HiddenAnswer(pageId, hideKey, answer))))
+        }
         view?.refresh()
         if (pageId != null) mathRevision.remove(pageId) else mathRevision.clear()
         requestMath()
         showStatus(
-            if (answer.answer is dev.inknotes.math.Answer.Graph || answer.answer is dev.inknotes.math.Answer.Surface) tr("График стёрт. Вернуть — перепишите «=»", "Graph erased. To bring it back, write the “=” again")
-            else tr("Ответ стёрт. Вернуть — перепишите «=»", "Answer erased. To bring it back, write the “=” again"),
+            if (answer.answer is dev.inknotes.math.Answer.Graph || answer.answer is dev.inknotes.math.Answer.Surface) tr("График стёрт. Вернуть — «Отменить» или переписать «=»", "Graph erased. Undo or write “=” again to bring it back")
+            else tr("Ответ стёрт. Вернуть — «Отменить» или переписать «=»", "Answer erased. Undo or write “=” again to bring it back"),
         )
     }
 
@@ -2431,14 +2441,14 @@ class EditorController(
             if (doc.pageId !in it) it += doc.pageId
             return
         }
-        record(listOf(doc.pageId))
+        record(HistoryStep(listOf(doc.pageId)))
     }
 
-    private fun record(pages: List<String>) {
-        undoPages.addLast(pages)
+    private fun record(step: HistoryStep) {
+        undoPages.addLast(step)
         if (undoPages.size > MAX_HISTORY) undoPages.removeFirst()
         redoPages.clear()
-        for ((id, other) in docs) if (id !in pages) other.clearRedo()
+        for ((id, other) in docs) if (id !in step.pages) other.clearRedo()
         updateUndo()
     }
 
@@ -2451,7 +2461,7 @@ class EditorController(
             block()
         } finally {
             group = null
-            if (pages.isNotEmpty()) record(pages)
+            if (pages.isNotEmpty()) record(HistoryStep(pages))
         }
     }
 
@@ -2467,10 +2477,26 @@ class EditorController(
     private fun undoStep() {
         while (undoPages.isNotEmpty()) {
             val step = undoPages.removeLast()
-            val done = step.asReversed().filter { docs[it]?.undo() == true }
-            if (done.isEmpty()) continue
-            redoPages.addLast(done.asReversed())
-            contentReplaced(done.last())
+            val done = step.pages.asReversed().filter { docs[it]?.undo() == true }
+            val restored = step.hidden
+            if (done.isEmpty() && restored.isEmpty()) continue
+            for (h in restored) {
+                math.fixes.unpin(h.hideKey)
+                val list = mathAnswers[h.pageId].orEmpty()
+                if (list.none { it === h.answer || (h.answer.key != null && it.key == h.answer.key) }) mathAnswers[h.pageId] = list + h.answer
+                mathRevision.remove(h.pageId)
+            }
+            redoPages.addLast(HistoryStep(done.asReversed(), restored))
+            val focusPage = done.lastOrNull() ?: restored.last().pageId
+            if (done.isNotEmpty()) {
+                contentReplaced(focusPage)
+            } else {
+                view?.refresh()
+                val index = notebook.pageIds.indexOf(focusPage)
+                if (index >= 0 && index != pageIndex) view?.scrollToPage(index)
+                updateUndo()
+                requestMath()
+            }
             return
         }
         updateUndo()
@@ -2479,10 +2505,25 @@ class EditorController(
     private fun redoStep() {
         while (redoPages.isNotEmpty()) {
             val step = redoPages.removeLast()
-            val done = step.filter { docs[it]?.redo() == true }
-            if (done.isEmpty()) continue
-            undoPages.addLast(done)
-            contentReplaced(done.last())
+            val done = step.pages.filter { docs[it]?.redo() == true }
+            val hidden = step.hidden
+            if (done.isEmpty() && hidden.isEmpty()) continue
+            for (h in hidden) {
+                math.fixes.pin(h.hideKey, "1")
+                mathAnswers[h.pageId] = mathAnswers[h.pageId].orEmpty().filter { it !== h.answer && (h.answer.key == null || it.key != h.answer.key) }
+                mathRevision.remove(h.pageId)
+            }
+            undoPages.addLast(HistoryStep(done, hidden))
+            val focusPage = done.lastOrNull() ?: hidden.last().pageId
+            if (done.isNotEmpty()) {
+                contentReplaced(focusPage)
+            } else {
+                view?.refresh()
+                val index = notebook.pageIds.indexOf(focusPage)
+                if (index >= 0 && index != pageIndex) view?.scrollToPage(index)
+                updateUndo()
+                requestMath()
+            }
             return
         }
         updateUndo()
@@ -2671,7 +2712,7 @@ class EditorController(
         docs.remove(pageId)
         savedRevision.remove(pageId)
         for (history in listOf(undoPages, redoPages)) {
-            val kept = history.map { it - pageId }.filter { it.isNotEmpty() }
+            val kept = history.map { HistoryStep(it.pages - pageId, it.hidden.filter { h -> h.pageId != pageId }) }.filter { !it.isEmpty }
             history.clear()
             history.addAll(kept)
         }

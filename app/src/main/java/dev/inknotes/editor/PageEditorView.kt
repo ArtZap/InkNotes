@@ -3917,6 +3917,8 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
         }
 
         private var lastDashScale = Float.NaN
+        private var cachedDashEffect: DashPathEffect? = null
+        private var cachedLinkDashEffect: DashPathEffect? = null
         private val drawPt = FloatArray(2)
 
         override fun onDraw(canvas: Canvas) {
@@ -3925,7 +3927,9 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
             if (scale != lastDashScale) {
                 lastDashScale = scale
                 dashPaint.strokeWidth = 1.5f * density / scale
-                dashPaint.pathEffect = DashPathEffect(floatArrayOf(6f * density / scale, 4f * density / scale), 0f)
+                cachedDashEffect = DashPathEffect(floatArrayOf(6f * density / scale, 4f * density / scale), 0f)
+                dashPaint.pathEffect = cachedDashEffect
+                cachedLinkDashEffect = DashPathEffect(floatArrayOf(3f * density / scale, 3f * density / scale), 0f)
             }
             drawPt[0] = 0f; drawPt[1] = 0f
             viewToWorld.mapPoints(drawPt)
@@ -3966,7 +3970,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
                     PageCache.Result.DRAWN -> {
                         pageRenderer.drawEdge(canvas, edgeWidth = 1f / scale)
                         canvas.clipRect(0f, 0f, widths[i], heights[i])
-                        drawSpoilers(canvas, doc, toScreen, null, out)
+                        drawSpoilers(canvas, doc, toScreen, visibleRect(i), out)
                     }
                     // Zoomed in: only what is on screen, a small part of the page.
                     PageCache.Result.ZOOMED -> {
@@ -4446,7 +4450,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
             source?.links(i)?.takeIf { it.isNotEmpty() }?.let { links ->
                 val scale = currentScale()
                 linkPaint.strokeWidth = 1.2f * density / scale
-                linkPaint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(3f * density / scale, 3f * density / scale), 0f)
+                linkPaint.pathEffect = cachedLinkDashEffect
                 val pad = 2f * density / scale
                 for (r in links) canvas.drawRoundRect(r.left - pad, r.top - pad, r.right + pad, r.bottom + pad, 3 * pad, 3 * pad, linkPaint)
             }
@@ -4713,7 +4717,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
             val g = guideLines
             if (g.isNotEmpty()) {
                 guidePaint.strokeWidth = 1.5f * density / scale
-                guidePaint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(6f * density / scale, 4f * density / scale), 0f)
+                guidePaint.pathEffect = cachedDashEffect
                 for (i in g.indices step 4) canvas.drawLine(g[i], g[i + 1], g[i + 2], g[i + 3], guidePaint)
             }
             if (snapX.isNaN()) return

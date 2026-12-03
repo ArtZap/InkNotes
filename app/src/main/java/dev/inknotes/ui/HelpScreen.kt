@@ -45,6 +45,13 @@ private class Topic(val title: String, val entries: List<Pair<String, String>>)
 
 private val TOPICS = listOf(
     Topic(
+        tr("Новое в 0.101", "What's new in 0.101"),
+        listOf(
+            tr("Отмена стирания ответа", "Undo erasing an answer") to tr("Стёртый ластиком ответ, график или красную черту теперь можно вернуть кнопкой «Отменить» (и снова убрать кнопкой «Повторить»).", "An answer, graph or red cross-out erased with the eraser can now be brought back with Undo (and hidden again with Redo)."),
+            tr("Быстрее разметка бумаги", "Faster paper ruling") to tr("Точки, сетка, линейка и миллиметровка рисуются пакетно одним вызовом вместо сотен отдельных линий и кругов.", "Dots, grid, ruled and millimetre paper draw in batches instead of hundreds of individual lines and circles."),
+        ),
+    ),
+    Topic(
         tr("Новое в 0.100", "What's new in 0.100"),
         listOf(
             tr("Быстрее рисование и открытие", "Faster drawing and opening") to tr("Страницы рендерятся сразу по полосам (вдвое меньше пиковой памяти), разметка бумаги рисуется только в видимой области, границы штрихов и кисти кешируются, а ластик, лассо и перерисовка при письме работают без лишних выделений памяти.", "Pages render straight into strips (half the peak memory), paper ruling draws only in the visible area, stroke bounds and brushes are cached, and the eraser, lasso and redraws while writing avoid extra allocations."),
@@ -714,6 +721,7 @@ private val TOPICS = listOf(
             "Kotlin, kotlinx.coroutines" to tr("© JetBrains s.r.o. и участники. Лицензия Apache 2.0.", "© JetBrains s.r.o. and contributors. Apache License 2.0."),
             "OkHttp, Okio" to tr("© Square, Inc. Лицензия Apache 2.0.", "© Square, Inc. Apache License 2.0."),
             "PdfBox-Android" to tr("© Tom Roush, на основе Apache PDFBox (© The Apache Software Foundation). Лицензия Apache 2.0. Встроенные шрифты Liberation — SIL Open Font License 1.1.", "© Tom Roush, based on Apache PDFBox (© The Apache Software Foundation). Apache License 2.0. The bundled Liberation fonts: SIL Open Font License 1.1."),
+            "Bouncy Castle" to tr("© The Legion of the Bouncy Castle Inc. Лицензия MIT (используется внутри PdfBox-Android).", "© The Legion of the Bouncy Castle Inc. MIT License (used inside PdfBox-Android)."),
             "Vosk, Kaldi" to tr("© Alpha Cephei Inc., участники Kaldi. Лицензия Apache 2.0. Модели речи vosk-model-small-ru-0.22 и vosk-model-small-en-us-0.15 (Apache 2.0) не входят в приложение: скачиваются, только если попросить расшифровку записи.", "© Alpha Cephei Inc., the Kaldi contributors. Apache License 2.0. The speech models vosk-model-small-ru-0.22 and vosk-model-small-en-us-0.15 (Apache 2.0) are not in the app: they are downloaded only when you ask for a transcript."),
             "JNA" to tr("© Java Native Access. Лицензия Apache 2.0 (или LGPL 2.1 на выбор).", "© Java Native Access. Apache License 2.0 (or LGPL 2.1, at your choice)."),
             "ML Kit Digital Ink Recognition" to tr("© Google LLC. Используется по условиям ML Kit (developers.google.com/ml-kit/terms). Модели распознавания скачиваются один раз и работают без интернета.", "© Google LLC. Used under the ML Kit terms (developers.google.com/ml-kit/terms). The recognition models are downloaded once and work offline."),
