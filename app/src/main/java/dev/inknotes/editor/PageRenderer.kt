@@ -64,9 +64,16 @@ class PageRenderer {
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val edgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val linePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeWidth = 1.2f }
+    private val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { strokeCap = Paint.Cap.ROUND }
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val pageRect = RectF()
     private val rulingClip = Rect()
+    private var rulingBuf = FloatArray(1024)
+
+    private fun ensureRulingBuf(needed: Int): FloatArray {
+        if (rulingBuf.size < needed) rulingBuf = FloatArray(max(needed, rulingBuf.size * 2))
+        return rulingBuf
+    }
     // One cache per paper brightness: pages of both kinds (PDF and dark paper) are drawn in the same frame.
     private val neonPaths = WeakHashMap<PageStroke, Path>()
     private class NeonParts(val color: Int, val tube: Stroke, val core: Stroke)
@@ -134,18 +141,23 @@ class PageRenderer {
                 val step = PaperStyle.GRID_STEP
                 val iStart = max(1, kotlin.math.floor((cLeft - 2f) / step).toInt())
                 val iEnd = kotlin.math.ceil(min(pageWidth, cRight + 2f) / step).toInt()
+                val jStart = max(1, kotlin.math.floor((cTop - 2f) / step).toInt())
+                val jEnd = kotlin.math.ceil(min(pageHeight, cBottom + 2f) / step).toInt()
+                val countX = (iEnd - iStart).coerceAtLeast(0)
+                val countY = (jEnd - jStart).coerceAtLeast(0)
+                val buf = ensureRulingBuf((countX + countY) * 4)
+                var pos = 0
                 for (i in iStart until iEnd) {
                     val x = i * step
                     if (x >= pageWidth) break
-                    canvas.drawLine(x, cTop, x, cBottom, linePaint)
+                    buf[pos++] = x; buf[pos++] = cTop; buf[pos++] = x; buf[pos++] = cBottom
                 }
-                val jStart = max(1, kotlin.math.floor((cTop - 2f) / step).toInt())
-                val jEnd = kotlin.math.ceil(min(pageHeight, cBottom + 2f) / step).toInt()
                 for (j in jStart until jEnd) {
                     val y = j * step
                     if (y >= pageHeight) break
-                    canvas.drawLine(cLeft, y, cRight, y, linePaint)
+                    buf[pos++] = cLeft; buf[pos++] = y; buf[pos++] = cRight; buf[pos++] = y
                 }
+                if (pos > 0) canvas.drawLines(buf, 0, pos, linePaint)
             }
             PaperKind.DASH_GRID -> {
                 linePaint.color = style.line
@@ -173,22 +185,28 @@ class PageRenderer {
                 linePaint.pathEffect = null
             }
             PaperKind.DOTS -> {
-                linePaint.color = style.dot
+                dotPaint.color = style.dot
+                dotPaint.strokeWidth = dotRadius * 2f
                 val step = PaperStyle.GRID_STEP
                 val pad = dotRadius + 1f
                 val iStart = max(1, kotlin.math.floor((cLeft - pad) / step).toInt())
                 val iEnd = kotlin.math.ceil(min(pageWidth, cRight + pad) / step).toInt()
                 val jStart = max(1, kotlin.math.floor((cTop - pad) / step).toInt())
                 val jEnd = kotlin.math.ceil(min(pageHeight, cBottom + pad) / step).toInt()
+                val cols = (iEnd - iStart).coerceAtLeast(0)
+                val rows = (jEnd - jStart).coerceAtLeast(0)
+                val buf = ensureRulingBuf(cols * rows * 2)
+                var pos = 0
                 for (j in jStart until jEnd) {
                     val y = j * step
                     if (y >= pageHeight) break
                     for (i in iStart until iEnd) {
                         val x = i * step
                         if (x >= pageWidth) break
-                        canvas.drawCircle(x, y, dotRadius, linePaint)
+                        buf[pos++] = x; buf[pos++] = y
                     }
                 }
+                if (pos > 0) canvas.drawPoints(buf, 0, pos, dotPaint)
             }
             PaperKind.MILLIMETER -> millimeter(canvas, cLeft, cTop, cRight, cBottom)
             PaperKind.MUSIC -> music(canvas)
@@ -220,31 +238,35 @@ class PageRenderer {
         val mm = 1f / Notebook.MM_PER_UNIT
         val faint = (style.grid and 0x00FFFFFF) or 0x66000000
         val iStart = max(1, kotlin.math.floor((cLeft - 2f) / mm).toInt())
-        val iEnd = kotlin.math.ceil((min(pageWidth, cRight + 2f)) / mm).toInt()
-        for (i in iStart until iEnd) {
-            val x = i * mm
-            if (x >= pageWidth) break
-            if (hairline && i % 5 != 0) continue
-            when {
-                i % 10 == 0 -> { linePaint.color = style.line; width(1.4f) }
-                i % 5 == 0 -> { linePaint.color = style.grid; width(1.1f) }
-                else -> { linePaint.color = faint; width(0.6f) }
-            }
-            canvas.drawLine(x, cTop, x, cBottom, linePaint)
-        }
+        val iEnd = kotlin.math.ceil(min(pageWidth, cRight + 2f) / mm).toInt()
         val jStart = max(1, kotlin.math.floor((cTop - 2f) / mm).toInt())
-        val jEnd = kotlin.math.ceil((min(pageHeight, cBottom + 2f)) / mm).toInt()
-        for (j in jStart until jEnd) {
-            val y = j * mm
-            if (y >= pageHeight) break
-            if (hairline && j % 5 != 0) continue
-            when {
-                j % 10 == 0 -> { linePaint.color = style.line; width(1.4f) }
-                j % 5 == 0 -> { linePaint.color = style.grid; width(1.1f) }
-                else -> { linePaint.color = faint; width(0.6f) }
+        val jEnd = kotlin.math.ceil(min(pageHeight, cBottom + 2f) / mm).toInt()
+        val maxLines = (iEnd - iStart).coerceAtLeast(0) + (jEnd - jStart).coerceAtLeast(0)
+        if (maxLines == 0) return
+        val buf = ensureRulingBuf(maxLines * 4)
+        fun drawTier(color: Int, w: Float, match: (Int) -> Boolean) {
+            var pos = 0
+            for (i in iStart until iEnd) {
+                if (!match(i)) continue
+                val x = i * mm
+                if (x >= pageWidth) break
+                buf[pos++] = x; buf[pos++] = cTop; buf[pos++] = x; buf[pos++] = cBottom
             }
-            canvas.drawLine(cLeft, y, cRight, y, linePaint)
+            for (j in jStart until jEnd) {
+                if (!match(j)) continue
+                val y = j * mm
+                if (y >= pageHeight) break
+                buf[pos++] = cLeft; buf[pos++] = y; buf[pos++] = cRight; buf[pos++] = y
+            }
+            if (pos > 0) {
+                linePaint.color = color
+                width(w)
+                canvas.drawLines(buf, 0, pos, linePaint)
+            }
         }
+        if (!hairline) drawTier(faint, 0.6f) { it % 5 != 0 }
+        drawTier(style.grid, 1.1f) { it % 5 == 0 && it % 10 != 0 }
+        drawTier(style.line, 1.4f) { it % 10 == 0 }
         width(1.2f)
     }
 
@@ -646,14 +668,19 @@ class PageRenderer {
 
     private fun ruled(canvas: Canvas, spacing: Float, top: Float, cLeft: Float, cTop: Float, cRight: Float, cBottom: Float) {
         linePaint.color = style.line
-        val first = if (cTop - 2f > top) kotlin.math.floor((cTop - 2f - top) / spacing).toInt() else 0
-        var i = max(0, first)
+        val iStart = max(0, if (cTop - 2f > top) kotlin.math.floor((cTop - 2f - top) / spacing).toInt() else 0)
         val yEnd = min(pageHeight - 40f, cBottom + 2f)
-        while (true) {
-            val y = top + i * spacing
-            if (y >= yEnd) break
-            canvas.drawLine(cLeft, y, cRight, y, linePaint)
-            i++
+        val iEnd = if (yEnd > top) kotlin.math.ceil((yEnd - top) / spacing).toInt() else iStart
+        val count = (iEnd - iStart).coerceAtLeast(0)
+        if (count > 0) {
+            val buf = ensureRulingBuf(count * 4)
+            var pos = 0
+            for (i in iStart until iEnd) {
+                val y = top + i * spacing
+                if (y >= yEnd) break
+                buf[pos++] = cLeft; buf[pos++] = y; buf[pos++] = cRight; buf[pos++] = y
+            }
+            if (pos > 0) canvas.drawLines(buf, 0, pos, linePaint)
         }
         if (PaperStyle.MARGIN_X in cLeft - 2f..cRight + 2f) {
             linePaint.color = style.margin
