@@ -1267,6 +1267,9 @@ object Tune {
     /** Above 0: an equation with another "=" close on its line is a link of a chain of working, not solved. */
     @JvmField var chains = 1f
 
+    /** A tiny flat "=" (2–7 px lines, uneven, farther apart than long) is still one (MathPage.findEquals); 0: off. */
+    @JvmField var tinyUneven = 1f
+
     /** Above 0: a decimal comma is also told by the digit before it (short, thin, low on it), not only by the line's middle. */
     @JvmField var commaRel = 1f
 

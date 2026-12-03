@@ -107,8 +107,38 @@ object Units {
 
     fun isConstant(name: String) = name in CONSTANTS
 
-    /** Units in [e], or constants not defined in [env]: the formula is about quantities. */
-    fun involved(e: Expr, env: Env): Boolean = Algebra.freeVars(e).any { it.startsWith(PREFIX) || (it in CONSTANTS && env.variable(it) == null) }
+    /**
+     * Units in [e], or constants not defined in [env], or letters whose values on the page have
+     * units (F = 10 Н, then F/m): the formula is about quantities.
+     */
+    fun involved(e: Expr, env: Env): Boolean = involved(e, env, HashSet())
+
+    private fun involved(e: Expr, env: Env, seen: HashSet<String>): Boolean = Algebra.freeVars(e).any { v ->
+        v.startsWith(PREFIX) || (v in CONSTANTS && env.variable(v) == null) ||
+            (seen.add(v) && seen.size < MAX_SEEN && env.variable(v)?.let { involved(it, env, seen) } == true)
+    }
+
+    /**
+     * What [e] is, in SI units (5 км: 5000 m); null when it is not numbers and units (a letter
+     * with no value, a sum or a matrix) or comes out undefined.
+     */
+    fun quantity(e: Expr, env: Env): Q? = try {
+        eval(e, env, 0).takeIf { it.v.isFinite() }
+    } catch (x: NotQuantity) {
+        null
+    } catch (x: MathError) {
+        null
+    } catch (x: ArithmeticException) {
+        null
+    }
+
+    /** [q] as an answer would show it, in the units [e] uses. */
+    fun show(q: Q, e: Expr): String = format(q, Algebra.freeVars(e).filter { it.startsWith(PREFIX) }.mapNotNull { UNITS[it.removePrefix(PREFIX)] })
+
+    /** How many SI units the unit named [name] (without [PREFIX]) is; null for no such unit. */
+    fun factor(name: String): Double? = UNITS[name]?.factor
+
+    private const val MAX_SEEN = 64
 
     private class NotQuantity : Exception()
 

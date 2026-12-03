@@ -56,6 +56,7 @@ fun AnswerDialog(c: EditorController, a: PageAnswer, onDismiss: () -> Unit) {
         title = {
             Text(
                 when {
+                    a.mismatch -> tr("Стороны не равны", "The sides are not equal")
                     a.error -> tr("Не получилось", "Did not work")
                     a.unsure -> tr("Ответ под вопросом", "Answer not certain")
                     else -> tr("Ответ", "Answer")
@@ -90,6 +91,16 @@ fun AnswerDialog(c: EditorController, a: PageAnswer, onDismiss: () -> Unit) {
                     }) { Text(tr("Сохранить пример", "Save example")) }
                 }
                 Text(text, style = MaterialTheme.typography.titleMedium)
+                if (a.mismatch) {
+                    Text(
+                        tr(
+                            "Слева от «=» и справа получаются разные значения. Это может быть ошибка в выкладке — или почерк прочитан не так: «Как прочитано» покажет и даст поправить. Стереть отметку можно ластиком.",
+                            "The two sides of “=” come out different. It may be a slip in the working, or the handwriting was read wrong: “How it was read” shows it and lets you fix it. The mark can be erased with the eraser.",
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (a.unsure) {
                     Text(
                         tr(

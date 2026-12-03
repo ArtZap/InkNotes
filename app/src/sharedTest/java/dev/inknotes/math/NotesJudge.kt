@@ -33,7 +33,7 @@ object NotesJudge {
             }
             lines += "%s  (%4.0f, %4.0f)  %s = %s".format(mark, e.x, e.y, e.leftText, e.rightText)
         }
-        val answers = runCatching { MathPage.analyze(ink, reader) }.getOrDefault(emptyList()).filter { !it.missing && !it.repeated }
+        val answers = runCatching { MathPage.analyze(ink, reader) }.getOrDefault(emptyList()).filter { !it.missing && !it.repeated && !it.mismatch }
             .sortedWith(compareBy({ it.y }, { it.x }))
             .map { a ->
                 val text = when (val v = a.answer) {

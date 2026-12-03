@@ -4041,6 +4041,10 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
                     drawMissing(canvas, a)
                     continue
                 }
+                if (a.mismatch) {
+                    drawMismatch(canvas, a)
+                    continue
+                }
                 val color = when {
                     a.error && dark -> 0xFFE57373.toInt()
                     a.error -> 0xFFC62828.toInt()
@@ -4246,6 +4250,22 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
          * Nothing came out after "=" (or no graph after y = …): a small dashed amber mark with
          * "?" to tap, which opens the correction window.
          */
+        private val mismatchPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            style = Paint.Style.STROKE
+            strokeCap = Paint.Cap.ROUND
+        }
+
+        /** Sides not equal: a red stroke through the "=", as a teacher would cross it out. */
+        private fun drawMismatch(canvas: Canvas, a: PageAnswer) {
+            val w = max(a.span, a.size * 0.5f)
+            val h = a.size * 0.8f
+            mismatchPaint.color = if (dark) 0xFFEF5350.toInt() else 0xFFD32F2F.toInt()
+            mismatchPaint.strokeWidth = max(1.5f, a.size * 0.09f)
+            val cx = a.x + w / 2
+            canvas.drawLine(cx - 0.3f * w, a.y + h / 2, cx + 0.3f * w, a.y - h / 2, mismatchPaint)
+            bounds(a).set(a.x - 0.2f * a.size, a.y - h / 2 - 0.2f * a.size, a.x + w + 0.2f * a.size, a.y + h / 2 + 0.2f * a.size)
+        }
+
         private fun drawMissing(canvas: Canvas, a: PageAnswer) {
             val amber = if (dark) 0xFFE0A040.toInt() else 0xFFB06F00.toInt()
             val label = if (a.fix?.graph == true) tr("нет графика?", "no graph?") else "?"
