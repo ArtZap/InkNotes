@@ -333,9 +333,29 @@ class MathNotes(
         doubts[key] = Doubt(plain.firstOrNull() == math.firstOrNull(), margins.minOrNull())
         onRecognized?.invoke(run, plain, math)
         if (onRecognized != null) guessed[key] = plain to math
-        val texts = ReadOptions.interleave(plain, math)
+        val both = ReadOptions.interleave(plain, math)
+        val texts = if (ReadOptions.ruVoice) withRussian(both, built, area) else both
         cache[cacheKey] = texts
         return texts
+    }
+
+    // Math thread only: the Russian model, for [ReadOptions.ruVoice] (null: not on the device).
+    private var ruRecognizer: DigitalInkRecognizer? = null
+    private var ruChecked = false
+
+    /** [texts] with the Russian model's first guess (after arithmetic) second, when it is new. */
+    private fun withRussian(texts: List<String>, ink: MlInk, area: WritingArea): List<String> {
+        if (!ruChecked) {
+            ruChecked = true
+            val m = DigitalInkRecognitionModel.builder(DigitalInkRecognitionModelIdentifier.fromLanguageTag("ru") ?: return texts).build()
+            val present = runCatching { Tasks.await(RemoteModelManager.getInstance().isModelDownloaded(m), TIMEOUT_S, TimeUnit.SECONDS) }.getOrDefault(false)
+            if (present) ruRecognizer = DigitalInkRecognition.getClient(DigitalInkRecognizerOptions.builder(m).setMaxResultCount(1).build())
+        }
+        val r = ruRecognizer ?: return texts
+        val context = RecognitionContext.builder().setPreContext(MATH_CONTEXT).setWritingArea(area).build()
+        val first = runCatching { Tasks.await(r.recognize(ink, context), TIMEOUT_S, TimeUnit.SECONDS) }.getOrNull()?.candidates?.firstOrNull()?.text ?: return texts
+        if (first in texts || texts.isEmpty()) return texts
+        return listOf(texts[0], first) + texts.drop(1)
     }
 
     /**

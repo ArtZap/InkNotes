@@ -32,6 +32,13 @@ object ReadOptions {
     /** A lone letter with digits right after it in one run is the letter with an index (x1 → x₁). */
     @JvmField var digitIndex = true
 
+    /**
+     * Experiment (off): the Russian model reads the run too (after arithmetic), and its first
+     * guess comes second, for [rank] to weigh (a 1 for the English model's l). Read only when the
+     * Russian model is on the device.
+     */
+    @JvmField var ruVoice = false
+
     /** Strokes handed to the reader from the corner of its writing area, not where they are on the page. */
     @JvmField var fromOrigin = false
 
@@ -47,11 +54,12 @@ object ReadOptions {
         val mathFirst: Boolean = false,
         val fromOrigin: Boolean = false,
         val glyphPauses: Boolean = false,
+        val ruVoice: Boolean = false,
     ) {
-        override fun toString() = listOf(signAlternatives, glyphByGlyph, oneFirst, byCost, mathFirst, fromOrigin, glyphPauses).joinToString("") { if (it) "1" else "0" }
+        override fun toString() = listOf(signAlternatives, glyphByGlyph, oneFirst, byCost, mathFirst, fromOrigin, glyphPauses, ruVoice).joinToString("") { if (it) "1" else "0" }
     }
 
-    fun get() = Setting(signAlternatives, glyphByGlyph, oneFirst, byCost, mathFirst, fromOrigin, glyphPauses)
+    fun get() = Setting(signAlternatives, glyphByGlyph, oneFirst, byCost, mathFirst, fromOrigin, glyphPauses, ruVoice)
 
     fun set(v: Setting) {
         signAlternatives = v.signAlternatives
@@ -61,6 +69,7 @@ object ReadOptions {
         mathFirst = v.mathFirst
         fromOrigin = v.fromOrigin
         glyphPauses = v.glyphPauses
+        ruVoice = v.ruVoice
     }
 
     /** What the device bench compares with the shipped setting: as in 0.61 and 0.62, and each 0.63 change alone. */
@@ -69,6 +78,7 @@ object ReadOptions {
         "as in 0.62" to Setting(signAlternatives = true, glyphByGlyph = true, oneFirst = false, byCost = false),
         "1 first" to Setting(signAlternatives = true, glyphByGlyph = true, oneFirst = true, byCost = false),
         "math first" to Setting(signAlternatives = true, glyphByGlyph = true, oneFirst = true, byCost = true, mathFirst = true),
+        "ru voice" to Setting(signAlternatives = true, glyphByGlyph = true, oneFirst = true, byCost = true, ruVoice = true),
     )
 
     /** One stroke as handed to the reader: points and their times (ms from the first stroke). */
@@ -163,5 +173,5 @@ object ReadOptions {
     fun wordRanges(text: String): List<IntRange> = WORDS.findAll(text).map { it.range }.toList()
 
     /** The switches, as a key for cached readings. */
-    fun key(): String = "${if (fromOrigin) 'o' else '-'}${if (glyphPauses) 'p' else '-'}"
+    fun key(): String = "${if (fromOrigin) 'o' else '-'}${if (glyphPauses) 'p' else '-'}${if (ruVoice) 'r' else '-'}"
 }
