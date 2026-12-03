@@ -20,6 +20,7 @@
   - [docs/ROADMAP.md](docs/ROADMAP.md) — план и идеи;
   - [docs/FORMULAS.md](docs/FORMULAS.md) — как устроены формулы, измерения, что пробовали;
   - [docs/CORRECTION_WINDOW.md](docs/CORRECTION_WINDOW.md) — окно «Как прочитано» и калькулятор;
+  - [docs/PLAY.md](docs/PLAY.md) — публикация в Google Play: анкета данных, политика, описание, что решает владелец;
   - `docs/research/` — исследования конкурентов и методов проверки (ноябрь 2026, по датам).
 
 ## Общение с владельцем

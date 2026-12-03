@@ -132,5 +132,6 @@ CROHME_DIR=$PWD/build/crohme/CROHME_full_v2 tools/jvm/test.sh math.FormulaBenchT
 
 ## Что дальше
 
+- Публикация в Google Play: черновики и что решает владелец — [PLAY.md](PLAY.md).
 - Подробно — в ROADMAP.md. Главная беда формул — чтение символов ML Kit (верно первым 77 %), а не раскладка. Что пробовали и не включили — в FORMULAS.md.
 - Ближайшее: дождаться проверки 0.93–0.96 на планшете и исправить то, что пришлёт владелец (скриншоты, логи `tools/release.sh --device`).
