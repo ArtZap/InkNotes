@@ -2078,6 +2078,25 @@ class EditorController(
         requestMath()
     }
 
+    /**
+     * The eraser went over [answer]: it stays away until its "=" is written anew (the pin is
+     * the fingerprint of the "=" strokes). Said once per stroke of the eraser.
+     */
+    override fun onAnswerErased(page: Int, answer: PageAnswer) {
+        val key = answer.key ?: return
+        math.fixes.pin(dev.inknotes.math.MathPage.hideKey(key), "1")
+        val pageId = mathAnswers.entries.firstOrNull { (_, list) -> list.any { it === answer } }?.key
+        // Gone from the page at once, not when the page is read again.
+        if (pageId != null) mathAnswers[pageId] = mathAnswers[pageId].orEmpty().filter { it !== answer }
+        view?.refresh()
+        if (pageId != null) mathRevision.remove(pageId) else mathRevision.clear()
+        requestMath()
+        showStatus(
+            if (answer.answer is dev.inknotes.math.Answer.Graph || answer.answer is dev.inknotes.math.Answer.Surface) tr("График стёрт. Вернуть — перепишите «=»", "Graph erased. To bring it back, write the “=” again")
+            else tr("Ответ стёрт. Вернуть — перепишите «=»", "Answer erased. To bring it back, write the “=” again"),
+        )
+    }
+
     /** Opens the correction window for [answer]. */
     fun startFix(answer: PageAnswer) {
         checkOffer = null

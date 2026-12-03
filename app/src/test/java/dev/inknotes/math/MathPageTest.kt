@@ -125,7 +125,7 @@ class MathPageTest {
         s.glyph("x", 166f, 106f, 12f, 18f)
         s.dash(184f, 112f, 12f)
         s.glyph("3", 202f, 100f)
-        assertEquals("x = 3", s.answers().filter { !it.missing }.joinToString { text(it) })
+        assertEquals("x = 3", s.answers().filter { !it.missing && !it.repeated }.joinToString { text(it) })
     }
 
     @Test
@@ -165,7 +165,7 @@ class MathPageTest {
         s.dash(130f, 99f, 13f, null)
         s.dash(130f, 109f, 11f, null)
         assertTrue(s.answers().none { !it.missing })
-        val off = with({ Tune.letterBars = it }, { Tune.letterBars }, 0f) { s.answers().filter { !it.missing } }
+        val off = with({ Tune.letterBars = it }, { Tune.letterBars }, 0f) { s.answers().filter { !it.missing && !it.repeated } }
         assertEquals("without the rule the bars are an =", "7", off.joinToString { text(it) })
     }
 
@@ -1014,5 +1014,73 @@ class MathPageTest {
         assertTrue(unsure.unsure)
         assertEquals(listOf("2"), unsure.others)
         assertTrue(!answer(true).unsure)
+    }
+
+    /** Glyphs [text] from [x] on the line whose middle is [cy]; "=" drawn as two dashes. Returns the end. */
+    private fun Sheet.write(text: String, x0: Float, cy: Float): Float {
+        var x = x0
+        for (c in text) {
+            if (c == ' ') { x += 10f; continue }
+            if (c == '=') equals(x, cy) else glyph(c.toString(), x, cy - 12f)
+            x += 24f
+        }
+        return x
+    }
+
+    @Test
+    fun workingCarriedToTheNextLineIsAnsweredAtItsEndOnly() {
+        // 2·3 + 4 =            (the line ends: carried over)
+        // = 6 + 4 =  → 10
+        val s = Sheet()
+        s.write("2*3+4=", 100f, 100f)
+        s.write("=6+4=", 100f, 150f)
+        val a = s.answers().filter { !it.missing }
+        assertEquals(listOf("10"), a.map { text(it) })
+        assertTrue("on the second line", a.single().y > 130f)
+        // The next line not starting with "=": two formulas, two answers.
+        val t = Sheet()
+        t.write("2*3+4=", 100f, 100f)
+        t.write("6+4=", 100f, 150f)
+        assertEquals(listOf("10", "10"), t.answers().filter { !it.missing }.map { text(it) })
+        // A small "=" written low after tall letters (∫2·dx =, twice): still two formulas.
+        val u = Sheet()
+        for (cy in listOf(100f, 170f)) {
+            u.glyph("6", 100f, cy - 20f, 14f, 40f)
+            u.glyph("+", 124f, cy - 6f, 12f, 12f)
+            u.glyph("4", 148f, cy - 20f, 14f, 40f)
+            u.equals(176f, cy + 8f, 14f)
+        }
+        assertEquals(listOf("10", "10"), u.answers().filter { !it.missing }.map { text(it) })
+    }
+
+    @Test
+    fun lettersWithoutValuesArePutInOrRepeated() {
+        // m = 2 above: F/m = gives F/2; with nothing known, F/k = is repeated as read (grey).
+        val s = Sheet()
+        s.write("m=2", 100f, 60f)
+        s.write("F/m=", 100f, 120f)
+        s.write("F/k=", 100f, 180f)
+        val a = s.answers().filter { !it.missing }.sortedBy { it.y }
+        val put = a.first { it.y > 100f && it.y < 140f }
+        assertTrue(text(put), text(put).replace(" ", "").let { it == "F/2" || it == "0.5F" || it == "0,5F" || it == "F·0,5" || it == "0,5·F" })
+        assertTrue(!put.repeated)
+        val same = a.first { it.y > 160f }
+        assertTrue(same.repeated)
+        assertEquals("F/k", text(same).replace(" ", ""))
+        assertTrue(Calc.unknownsNote(MathPage.parseText("F/k")!!, Env())!!.let { it.endsWith("F, k") })
+    }
+
+    @Test
+    fun anErasedAnswerStaysAwayUntilTheEqualsIsWrittenAgain() {
+        val s = Sheet()
+        s.write("2+3=", 100f, 100f)
+        val a = s.answers().single { !it.missing }
+        val key = a.key!!
+        assertTrue(MathPage.analyze(s.strokes, s.reader(), pinned = mapOf(MathPage.hideKey(key) to "1")).none { !it.missing })
+        // The "=" written anew (other strokes): its answer is back.
+        val t = Sheet()
+        t.write("2+3", 100f, 100f)
+        t.equals(173f, 101f, 19f)
+        assertEquals(listOf("5"), MathPage.analyze(t.strokes, t.reader(), pinned = mapOf(MathPage.hideKey(key) to "1")).filter { !it.missing }.map { text(it) })
     }
 }

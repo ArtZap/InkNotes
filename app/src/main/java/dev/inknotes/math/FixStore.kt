@@ -158,7 +158,7 @@ class FixStore(private val dir: File?, private val background: Boolean = false) 
     /** The [n] pins set or used last, oldest first (for a saved example). */
     fun lastPins(n: Int): List<Pair<String, String>> {
         awaitLoad()
-        return synchronized(this) { pins.entries.toList().takeLast(n).map { it.key to it.value } }
+        return synchronized(this) { pins.entries.filter { !MathPage.isHide(it.key) }.takeLast(n).map { it.key to it.value } }
     }
 
     fun pin(fingerprint: String, text: String) = awaitLoad().let { pinNow(fingerprint, text) }

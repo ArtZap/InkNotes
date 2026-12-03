@@ -31,8 +31,20 @@ class PageAnswer(
     val missing: Boolean = false,
     /** What was read, to correct it (null: this answer cannot be corrected). */
     val fix: Fix? = null,
+    /**
+     * Nothing came out but the formula itself (its letters have no values): shown grey, so the
+     * writer sees it was read. Not an answer: stands and tests leave it out, as [missing].
+     */
+    val repeated: Boolean = false,
 ) {
     val unsure get() = others.isNotEmpty()
+
+    /**
+     * [Correct.fingerprint] of its "=" ([MathPage.hideKey]): an answer erased stays away while
+     * that "=" is the same strokes. Null: it cannot be erased (no "=" of its own).
+     */
+    var key: String? = null
+        internal set
 }
 
 /**
@@ -231,6 +243,8 @@ object MathPage {
                     continue
                 }
             }
+            // F = ma = m·Δv/Δt: a link of working, not a definition of F (nor solved).
+            if (chained(eq, eqs) && runCatching { Algebra.freeVars(r).isNotEmpty() }.getOrDefault(false)) continue
             // x = 2x − 3 is an equation in x, not a definition of it (it would define x by itself).
             if (Calc.isDefinition(l) && runCatching { Algebra.freeVars(r).none { it == Calc.definedName(l) } }.getOrDefault(true)) {
                 defs += Def(i, l, r, leftInk = left, rightInk = right)
@@ -259,6 +273,12 @@ object MathPage {
         val asked = HashSet<Def>()
         for ((i, left) in trailing) {
             val eq = ordered[i]
+            // An "=" ending its line, the next line starting with "=" again: the working goes on
+            // there, and only its last "=" is asked.
+            if (continued(eq, eqs, rest)) {
+                trace?.invoke("continued on the next line")
+                continue
+            }
             val known = { name: String -> definedNames.any { it.equals(name, ignoreCase = true) } }
             val after = side(eq, 1, eqs, rest, limit = null).maxOfOrNull { it.right } ?: eq.right
             val at = after + 0.4f * eq.h
@@ -320,9 +340,14 @@ object MathPage {
                     val equation = listOf(asking.left to asking.right)
                     PageAnswer(at, eq.cy, eq.h, valuesOnly(Calc.solve(equation, envAt(asking.index))), steps = Steps.of(equation, envAt(asking.index)))
                 } else {
-                    val answer = Calc.evaluate(l, envAt(i))
+                    // Letters without values: the formula with those that have one put in, or as
+                    // read when none has (it was read; the window says which values are missing).
+                    val computed = Calc.evaluate(l, envAt(i)) ?: Calc.withValues(l, envAt(i))
+                    val answer = computed ?: Calc.evaluateOrRepeat(l, envAt(i))
                     if (answer == null) {
                         PageAnswer(at, eq.cy, eq.h, Answer.Text(listOf("?")), missing = true, fix = fix(l))
+                    } else if (computed == null) {
+                        PageAnswer(at, eq.cy, eq.h, answer, fix = fix(l), repeated = true)
                     } else {
                         val others = if (pl != null) emptyList() else otherAnswers(answer) { shift -> readTrimmed(left, eq, reader, known, shift)?.let { Calc.evaluate(it, envAt(i)) } }
                             .ifEmpty { if (readSure(used, eq, reader)) emptyList() else otherReadings(answer, used, eq, reader, known) { Calc.evaluate(it, envAt(i)) } }
@@ -529,8 +554,17 @@ object MathPage {
             }.getOrNull() ?: continue
             out += PageAnswer(right.maxOf { it.right } + 1.0f * a.h, a.cy, a.h, Answer.Text(listOf(text)))
         }
-        return out
+        // Erased by the writer (an answer or a graph): gone while its "=" is the same strokes.
+        for (a in out) a.key = a.fix?.equals?.takeIf { it.isNotEmpty() }?.let(Correct::fingerprint)
+        if (pinned.isEmpty()) return out
+        return out.filter { a -> a.key?.let { pinned[hideKey(it)] } == null }
     }
+
+    /** The pin that keeps the answer of the "=" with [key] erased. */
+    fun hideKey(key: String) = HIDE + key
+
+    /** Pins that are not formula text (erased answers), left out of reports. */
+    fun isHide(pinKey: String) = pinKey.startsWith(HIDE)
 
     /**
      * "<" and ">": one stroke bent at a sharp point, both arms straight, the point on the
@@ -869,6 +903,27 @@ object MathPage {
     private fun chained(eq: Equals, eqs: List<Equals>): Boolean = Tune.chains > 0f && eqs.any { o ->
         o !== eq && abs(o.cy - eq.cy) < 0.6f * max(eq.h, o.h) &&
             (o.left - eq.right in 0f..CHAIN_GAP * eq.h || eq.left - o.right in 0f..CHAIN_GAP * eq.h)
+    }
+
+    /**
+     * [eq] ends its line and the line right under it starts with "=" (the sign written again
+     * where the working is carried over): an "=" below, within two and a half lines, at the
+     * start of its line (under the start of [eq]'s, nothing before it), with something after it.
+     */
+    private fun continued(eq: Equals, eqs: List<Equals>, ink: List<Ink>): Boolean = eqs.any { o ->
+        if (o === eq) return@any false
+        val h = max(eq.h, o.h)
+        val dy = o.cy - eq.cy
+        if (dy < 0.7f * h || dy > 2.5f * h) return@any false
+        // At the start of the line, under where [eq]'s line starts (or left of it)…
+        val start = ink.filter { it.bottom > eq.cy - 0.6f * h && it.top < eq.cy + 0.6f * h && it.right <= eq.left }.minOfOrNull { it.left } ?: eq.left
+        if (o.left > start + 1.5f * h) return@any false
+        // …and the working goes on after it.
+        if (side(o, 1, eqs, ink, limit = null).isEmpty()) return@any false
+        // The other's line: nothing written before it (whatever of a stroke reaches its height:
+        // a small "=" sits low beside tall letters), nor another "=" there.
+        ink.none { it.bottom > o.cy - 0.6f * h && it.top < o.cy + 0.6f * h && it.cx < o.left && it.top > eq.bottom.bottom } &&
+            eqs.none { it !== o && abs(it.cy - o.cy) < 0.6f * h && it.right <= o.left }
     }
 
     /** How far right [brace] reaches level with [y] (within half a line [h]); its whole width where it does not pass that level. */
@@ -1881,6 +1936,8 @@ object MathPage {
     private const val MAX_TRIMS = 4
     private const val MAX_CHOICE_TRIES = 2000
     private const val CHAIN_GAP = 12f
+
+    private const val HIDE = "hide:"
     private const val RESCUE_READINGS = 6
 
     /** Signs a formula does not start with: a part read from one is the tail of a formula. */
