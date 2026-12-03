@@ -170,15 +170,18 @@ class ZoomPad(context: Context, private val host: PageEditorView) : FrameLayout(
     // ---------------------------------------------------------------- touch
 
     /** Events of the pad (coordinates of the pad); the editor hands them on. */
+    private var pressedPointerId = -1
+
     fun handleTouch(e: MotionEvent): Boolean {
         val index = e.actionIndex
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN, MotionEvent.ACTION_POINTER_DOWN -> {
-                if (strokeId != null || dragging) return true
+                if (strokeId != null || dragging || pressed >= 0) return true
                 val x = e.getX(index)
                 val y = e.getY(index)
                 if (y < barHeight) {
                     pressed = Button.entries.indexOfFirst { buttonRects[it]!!.contains(x, y) }
+                    if (pressed >= 0) pressedPointerId = e.getPointerId(index)
                     surface.invalidate()
                     return true
                 }
@@ -209,14 +212,17 @@ class ZoomPad(context: Context, private val host: PageEditorView) : FrameLayout(
                 }
             }
             MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
-                if (e.getPointerId(index) != pointerId && pressed < 0) return true
+                val upId = e.getPointerId(index)
                 if (pressed >= 0) {
+                    if (upId != pressedPointerId) return true
                     val b = Button.entries[pressed]
                     pressed = -1
+                    pressedPointerId = -1
                     if (buttonRects[b]!!.contains(e.getX(index), e.getY(index))) press(b)
                     surface.invalidate()
                     return true
                 }
+                if (upId != pointerId) return true
                 val id = strokeId
                 strokeId = null
                 dragging = false
@@ -233,6 +239,8 @@ class ZoomPad(context: Context, private val host: PageEditorView) : FrameLayout(
                 strokeId?.let { ink.cancelStroke(it, e) }
                 strokeId = null
                 dragging = false
+                pressed = -1
+                pressedPointerId = -1
                 pressed = -1
                 surface.invalidate()
             }

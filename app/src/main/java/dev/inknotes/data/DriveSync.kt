@@ -127,7 +127,7 @@ class DriveSync(
         for (a in actions) {
             // Opened in the meantime: left for the next sync.
             val replaces = a is SyncPlan.Action.Download || a is SyncPlan.Action.Conflict || a is SyncPlan.Action.TrashLocal
-            if (replaces && a.notebookId in notebooks && a.notebookId in busy()) continue
+            if (replaces && a.notebookId in busy()) continue
             // Unreadable here for now: left alone both ways until it can be read again.
             if (a.notebookId in unknown) continue
             // One that fails (the network, no space) does not stop the others.
@@ -190,7 +190,7 @@ class DriveSync(
             }
             } catch (e: java.io.IOException) {
                 // Signed out, or the whole service down: the sync stops and says so as before.
-                if (e is DriveError && (e.code == 401 || e.code == 403)) throw e
+                if (e is DriveError && (e.code == 401 || e.code == 403 || e.message?.contains("invalid_grant") == true)) throw e
                 Log.w(TAG, "${a.notebookId}: ${e.message}")
                 failed++
             }

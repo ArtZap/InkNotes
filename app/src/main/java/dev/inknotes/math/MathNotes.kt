@@ -47,8 +47,16 @@ class MathNotes(
     var state by mutableStateOf<State>(State.Off)
         private set
 
-    /** Called on the main thread when the feature becomes ready (to compute open pages). */
-    var onReady: (() -> Unit)? = null
+    /** Called on the main thread when the feature becomes ready (supports multiple open tabs in split-pane). */
+    private val readyListeners = java.util.concurrent.CopyOnWriteArrayList<() -> Unit>()
+
+    fun addOnReady(listener: () -> Unit) {
+        if (listener !in readyListeners) readyListeners.add(listener)
+    }
+
+    fun removeOnReady(listener: () -> Unit) {
+        readyListeners.remove(listener)
+    }
 
     // At background priority: recognizing a page must not take the cores from the pen.
     private val exec = Executors.newSingleThreadExecutor { r -> dev.inknotes.data.backgroundThread("math", r, daemon = true) }
@@ -85,7 +93,7 @@ class MathNotes(
                 timeout?.let(main::removeCallbacks)
                 setEnabledPref(true)
                 state = State.Ready
-                onReady?.invoke()
+                for (l in readyListeners) l()
             }
         }
         val failed = {

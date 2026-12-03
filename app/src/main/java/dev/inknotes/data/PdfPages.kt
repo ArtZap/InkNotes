@@ -32,16 +32,18 @@ class PdfPages(private val repo: NotebookRepository) : Closeable {
     fun renderAsync(nb: Notebook, ref: PdfPageRef, widthPx: Int, dark: Boolean = false, onDone: (Bitmap?) -> Unit) {
         val key = "${ref.file}#${ref.index}@$widthPx/${ref.rotation}/${ref.margins}/$dark"
         cache.get(key)?.let { return onDone(it) }
-        exec.execute {
-            val bitmap = runCatching { render(nb, ref, widthPx, dark) }.getOrNull()
-            if (bitmap != null) cache.put(key, bitmap)
-            main.post { onDone(bitmap) }
-        }
+        runCatching {
+            exec.execute {
+                val bitmap = runCatching { render(nb, ref, widthPx, dark) }.getOrNull()
+                if (bitmap != null) cache.put(key, bitmap)
+                main.post { onDone(bitmap) }
+            }
+        }.onFailure { main.post { onDone(null) } }
     }
 
     /** Blocking variant for the exporter; must not be called on the main thread. */
     fun renderBlocking(nb: Notebook, ref: PdfPageRef, widthPx: Int, dark: Boolean = false): Bitmap? =
-        exec.submit<Bitmap?> { runCatching { render(nb, ref, widthPx, dark) }.getOrNull() }.get()
+        runCatching { exec.submit<Bitmap?> { runCatching { render(nb, ref, widthPx, dark) }.getOrNull() }.get() }.getOrNull()
 
     /**
      * Part of a page, sharp at the zoom it is shown at: the page [fullWidthPx] wide, the
@@ -79,12 +81,14 @@ class PdfPages(private val repo: NotebookRepository) : Closeable {
     }
 
     override fun close() {
-        exec.execute {
-            for ((fd, pdf) in open.values) {
-                pdf.close()
-                fd.close()
+        runCatching {
+            exec.execute {
+                for ((fd, pdf) in open.values) {
+                    runCatching { pdf.close() }
+                    runCatching { fd.close() }
+                }
+                open.clear()
             }
-            open.clear()
         }
         exec.shutdown()
     }

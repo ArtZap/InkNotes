@@ -471,6 +471,14 @@ class EditorController(
     /** Reads under way (see [loadedDocument]): a pen touch can wait for one ([awaitDocument]). */
     private val loads = HashMap<String, java.util.concurrent.Future<dev.inknotes.data.PageContent?>>()
 
+    @Volatile
+    private var visiblePage = 0
+
+    private val savingRevision = HashMap<String, Int>()
+    private var closed = false
+    var closeAfterRecording = false
+    private val onMathReady: () -> Unit = { if (!closed) requestMath() }
+
     // Pictures placed on pages, decoded off the main thread; LruCache is thread-safe, the
     // thumbnail thread reads it too.
     private val imageCache = object : LruCache<String, Bitmap>(IMAGE_CACHE_BYTES) {
@@ -520,7 +528,7 @@ class EditorController(
         else if (pendingHit == null) returnPlace?.let { (page, place) -> handler.post { view?.restorePagePlace(page, place) } }
         pendingHit = null
         openAtPage = null
-        math.onReady = { requestMath() }
+        math.addOnReady(onMathReady)
         handler.post(mathRunnable)
     }
 
@@ -534,7 +542,7 @@ class EditorController(
         if (from != null && view !== from) return
         // Where it was, to come back to in this tab.
         view?.let { v -> returnPlace = pageIndex to (v.pagePlace(pageIndex) ?: 0f) }
-        math.onReady = null
+        math.removeOnReady(onMathReady)
         handler.removeCallbacks(mathRunnable)
         handler.removeCallbacks(growRunnable)
         view?.listener = null
@@ -557,10 +565,15 @@ class EditorController(
             mathRaw.remove(id)
             mathRevision.remove(id)
         }
-        // Pages still being read: not wanted now; read again when the tab is shown.
-        loads.values.forEach { it.cancel(false) }
-        loads.clear()
-        loading.clear()
+        // Pages still being read: cancel only those not yet started, so running reads never duplicate.
+        val itLoads = loads.entries.iterator()
+        while (itLoads.hasNext()) {
+            val (id, f) = itLoads.next()
+            if (f.cancel(false)) {
+                itLoads.remove()
+                loading.remove(id)
+            }
+        }
         thumbnails.clear()
         thumbRevision.clear()
         photoCache.clear()
@@ -578,9 +591,12 @@ class EditorController(
 
     /** The notebook's tab is closed: nothing of it runs any more. */
     fun close() {
+        if (closed) return
         stopRecording()
         stopPlaying()
         detach()
+        closed = true
+        handler.removeCallbacksAndMessages(null)
         pdfPages.close()
         pdfText?.close()
         thumbExec.shutdown()
@@ -757,6 +773,7 @@ class EditorController(
         if (!ok && file.length() < MIN_RECORDING_BYTES) {
             // Stopped right after starting: nothing was recorded.
             file.delete()
+            if (closeAfterRecording && !closed) close()
             return
         }
         // A stop that failed (a call came, the system took the microphone) still keeps what was
@@ -773,6 +790,7 @@ class EditorController(
             showStatus(tr("Запись сохранена. Во время неё ничего не написано — слушайте её в «Записи звука…»", "Recording saved. Nothing was written during it — listen to it in “Sound recordings…”"))
         }
         view?.refresh()
+        if (closeAfterRecording && !closed) close()
     }
 
     override fun onInkAdded(page: Int, bounds: android.graphics.RectF) {
@@ -985,6 +1003,7 @@ class EditorController(
         redoPages.clear()
         for (d in docs.values) d.clearHistory()
         updateUndo()
+        onDocumentChanged()
         view?.refresh()
     }
 
@@ -1099,13 +1118,18 @@ class EditorController(
         }
         if (loading.add(pageId)) {
             val nb = notebook
+            val ref = java.util.concurrent.atomic.AtomicReference<java.util.concurrent.Future<dev.inknotes.data.PageContent?>>()
             runCatching {
-                loads[pageId] = loader.submit<dev.inknotes.data.PageContent?> {
-                    val content = runCatching { repo.loadPage(nb, pageId) }.getOrNull()
+                val future = loader.submit<dev.inknotes.data.PageContent?> {
+                    // Scrolled far away while waiting in the queue: skip decoding so visible pages open at once.
+                    val far = kotlin.math.abs(index - visiblePage) > KEEP_PAGES
+                    val content = if (far) null else runCatching { repo.loadPage(nb, pageId) }.getOrNull()
                     handler.post {
-                        loading.remove(pageId)
-                        loads.remove(pageId)
-                        if (content != null && pageId in notebook.pageIds && pageId !in docs) {
+                        if (loads[pageId] === ref.get()) {
+                            loading.remove(pageId)
+                            loads.remove(pageId)
+                        }
+                        if (!closed && content != null && pageId in notebook.pageIds && pageId !in docs) {
                             install(pageId, content)
                             view?.refresh()
                             handler.removeCallbacks(mathRunnable)
@@ -1114,6 +1138,8 @@ class EditorController(
                     }
                     content
                 }
+                ref.set(future)
+                loads[pageId] = future
             }.onFailure { loading.remove(pageId) }
         }
         return null
@@ -1122,7 +1148,16 @@ class EditorController(
     override fun awaitDocument(index: Int, timeoutMs: Long): PageDocument? {
         loadedDocument(index)?.let { return it }
         val pageId = notebook.pageIds.getOrNull(index) ?: return null
-        val content = runCatching { loads[pageId]?.get(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrNull() ?: return null
+        val pending = loads[pageId]
+        val content = if (pending != null && pending.cancel(false)) {
+            // Still queued behind prefetches: decode immediately so the pen never waits on off-screen pages.
+            loading.remove(pageId)
+            loads.remove(pageId)
+            runCatching { repo.loadPage(notebook, pageId) }.getOrNull()
+        } else {
+            runCatching { pending?.get(timeoutMs, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrNull()
+                ?: runCatching { repo.loadPage(notebook, pageId) }.getOrNull()
+        } ?: return null
         // Installed now; the read's own post then finds it there and does nothing.
         return docs[pageId] ?: install(pageId, content).also { view?.refresh() }
     }
@@ -1140,6 +1175,15 @@ class EditorController(
      */
     private fun unloadFarPages() {
         val keep = (pageIndex - KEEP_PAGES..pageIndex + KEEP_PAGES).mapNotNull { notebook.pageIds.getOrNull(it) }.toSet()
+        // Cancel queued reads for pages already scrolled out of range (only if not yet started).
+        val itLoads = loads.entries.iterator()
+        while (itLoads.hasNext()) {
+            val (id, f) = itLoads.next()
+            if (id !in keep && f.cancel(false)) {
+                itLoads.remove()
+                loading.remove(id)
+            }
+        }
         val selectionPage = view?.selectionPageIndex?.let { notebook.pageIds.getOrNull(it) }
         val drop = docs.filter { (id, doc) ->
             id !in keep && id != selectionPage && savedRevision[id] == doc.revision && !doc.canUndo && !doc.canRedo
@@ -1262,6 +1306,7 @@ class EditorController(
         val link = page.links.lastOrNull { it.contains(u, v) } ?: return false
         val url = link.url
         if (url != null) {
+            if (!dev.inknotes.data.PdfText.Reader.isSafeLinkUri(url)) return false
             val ctx = view?.context ?: return false
             val ok = runCatching {
                 ctx.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -3092,7 +3137,9 @@ class EditorController(
      * one written. Said, kept as unsaved, and tried again shortly.
      */
     private fun notWritten(id: String) {
+        savingRevision.remove(id)
         savedRevision.remove(id)
+        if (closed) return
         val n = notebook.pageIds.indexOf(id) + 1
         showStatus(tr("Страница $n не записана: нет места на устройстве или ошибка памяти. Повторю через 10 секунд — освободите место", "Page $n is not written: no space on the device or a storage error. Trying again in 10 seconds: free some space"))
         handler.removeCallbacks(saveRunnable)
@@ -3113,14 +3160,29 @@ class EditorController(
 
     /** Writes every page whose revision changed since the last save. */
     fun flush() {
+        if (closed) return
         handler.removeCallbacks(saveRunnable)
         var any = false
         for ((id, doc) in docs) {
-            if (savedRevision[id] == doc.revision) continue
+            val rev = doc.revision
+            if (savedRevision[id] == rev || savingRevision[id] == rev) continue
             val content = doc.content()
             val nb = notebook
-            repo.savePageAsync(nb, id, content, { problem, saved -> notSaved(id, problem, saved) }, { handwriting.pageSaved(nb, id, content) }) { notWritten(id) }
-            savedRevision[id] = doc.revision
+            savingRevision[id] = rev
+            repo.savePageAsync(
+                nb,
+                id,
+                content,
+                { problem, saved ->
+                    if (!saved && savingRevision[id] == rev) savingRevision.remove(id)
+                    notSaved(id, problem, saved)
+                },
+                {
+                    if (savingRevision[id] == rev) savingRevision.remove(id)
+                    savedRevision[id] = rev
+                    handwriting.pageSaved(nb, id, content)
+                },
+            ) { notWritten(id) }
             any = true
         }
         if (any) notebook = pruneMarks() ?: repo.touch(notebook)
@@ -3269,6 +3331,7 @@ class EditorController(
 
     override fun onVisiblePageChanged(index: Int) {
         pageIndex = index
+        visiblePage = index
         // Keep rendered PDF pages only around what is on screen.
         val keep = (index - 2..index + 2).mapNotNull { notebook.pageIds.getOrNull(it) }.toSet()
         pdfBitmaps.keys.retainAll(keep)

@@ -59,4 +59,71 @@ class SafetyRulesTest {
         for (f in sources.filter { "/math/" in it.path.replace('\\', '/') }) for ((i, line) in lines(f).withIndex()) if (bad.containsMatchIn(line)) problems += where(f, i) + ": " + line.trim()
         assertTrue("A Double as a counter:\n" + problems.joinToString("\n"), problems.isEmpty())
     }
+
+    private fun sourceText(name: String): String =
+        sources.first { it.name == name }.readText()
+
+    /** Transient storage/memory errors must never overwrite a valid notebook.json with a recovered stub. */
+    @Test
+    fun recoverMetaGuardsTransientIoAndOom() {
+        val text = sourceText("Notebooks.kt")
+        val body = text.substringAfter("private fun recoverMeta(").take(300)
+        assertTrue("recoverMeta must return null on IOException", "IOException" in body)
+        assertTrue("recoverMeta must return null on OutOfMemoryError", "OutOfMemoryError" in body)
+    }
+
+    /** PhotoEditorDialog may still draw the same Bitmap for <= 900px photos: saveImageAsync must not recycle it. */
+    @Test
+    fun saveImageAsyncDoesNotRecycleBitmap() {
+        val text = sourceText("Notebooks.kt")
+        val body = text.substringAfter("fun saveImageAsync(").take(600)
+        assertTrue("saveImageAsync must not call bitmap.recycle()", "bitmap.recycle()" !in body)
+    }
+
+    /** Third-party PDFs must only open safe external URI schemes (http/https/mailto). */
+    @Test
+    fun pdfLinksFilterExternalSchemes() {
+        val pdfText = sourceText("PdfText.kt")
+        val readLink = pdfText.substringAfter("fun readLink(").take(900)
+        assertTrue("PdfText.readLink must filter URI via isSafeLinkUri", "isSafeLinkUri" in readLink)
+        val helper = pdfText.substringAfter("fun isSafeLinkUri(").take(400)
+        assertTrue("isSafeLinkUri must parse scheme via java.net.URI", "java.net.URI" in helper)
+        assertTrue("isSafeLinkUri must allow only http/https/mailto", "\"http\"" in helper && "\"https\"" in helper && "\"mailto\"" in helper)
+        val controller = sourceText("EditorController.kt")
+        val follow = controller.substringAfter("private fun followPdfLink(").take(600)
+        assertTrue("followPdfLink must verify isSafeLinkUri", "isSafeLinkUri" in follow)
+    }
+
+    /** DriveSync must always respect busy() for replacing actions and surface invalid_grant errors. */
+    @Test
+    fun driveSyncGuardsBusyAndInvalidGrant() {
+        val text = sourceText("DriveSync.kt")
+        assertTrue("DriveSync must not gate busy() check on 'in notebooks'", "a.notebookId in notebooks && a.notebookId in busy()" !in text)
+        assertTrue("DriveSync must rethrow invalid_grant", "invalid_grant" in text)
+    }
+
+    /** flush() must not mark savedRevision before savePageAsync confirms the write (otherwise sleep() drops unsaved pages). */
+    @Test
+    fun flushOnlyMarksSavedOnWritten() {
+        val text = sourceText("EditorController.kt")
+        val flush = text.substringAfter("fun flush()").substringBefore("private fun pruneMarks()")
+        assertTrue("flush() must track savingRevision separately from savedRevision", "savingRevision[id]" in flush)
+    }
+
+    /** Closing PdfPages / PdfText must guard executor submission and per-FD close against exceptions. */
+    @Test
+    fun pdfCloseGuardsExceptions() {
+        val pdfPages = sourceText("PdfPages.kt").substringAfter("override fun close()").take(400)
+        assertTrue("PdfPages.close must wrap exec.execute in runCatching", "runCatching" in pdfPages)
+        assertTrue("PdfPages.close must wrap pdf.close() in runCatching", "runCatching { pdf.close() }" in pdfPages)
+        val pdfText = sourceText("PdfText.kt").substringAfter("override fun close()").take(300)
+        assertTrue("PdfText.close must wrap exec.execute in runCatching", "runCatching" in pdfText)
+    }
+
+    /** Android 10 (API 29) drops the first stroke unless InProgressStrokesView.eagerInit() is called before first touch. */
+    @Test
+    fun inProgressStrokesUseEagerInit() {
+        assertTrue("PageEditorView must call eagerInit()", "inProgressView.eagerInit()" in sourceText("PageEditorView.kt"))
+        assertTrue("ZoomPad must call eagerInit()", "ink.eagerInit()" in sourceText("ZoomPad.kt"))
+    }
 }

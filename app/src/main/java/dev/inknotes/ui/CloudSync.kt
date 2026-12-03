@@ -284,8 +284,7 @@ class CloudSync(private val context: Context, private val repo: NotebookReposito
         if (trash) {
             sync(trashMany = true)
         } else {
-            DriveSync(repo, NoDrive, stateFile(), context.cacheDir).keepHere(ids)
-            sync()
+            sync(keepIds = ids)
         }
     }
 
@@ -300,13 +299,14 @@ class CloudSync(private val context: Context, private val repo: NotebookReposito
     }
 
     /** [busy]: notebooks open now besides those registered with [watchOpen]. */
-    fun sync(busy: Set<String> = emptySet(), trashMany: Boolean = false) {
+    fun sync(busy: Set<String> = emptySet(), trashMany: Boolean = false, keepIds: List<String> = emptyList()) {
         if (!configured || !signedIn) return
         if (!DriveSync.running.compareAndSet(false, true)) return
         running = true
         status = tr("Синхронизация…", "Syncing…")
         scope.launch {
             val result = runCatching {
+                if (keepIds.isNotEmpty()) DriveSync(repo, NoDrive, stateFile(), context.cacheDir).keepHere(keepIds)
                 if (!online()) error(tr("Нет интернета", "No internet"))
                 val api: dev.inknotes.data.DriveApi = if (webdav) {
                     dev.inknotes.data.WebDavClient(webdavAccount() ?: error(tr("Подключите сервер WebDAV", "Connect a WebDAV server")))

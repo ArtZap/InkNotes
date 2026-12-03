@@ -45,6 +45,13 @@ private class Topic(val title: String, val entries: List<Pair<String, String>>)
 
 private val TOPICS = listOf(
     Topic(
+        tr("Новое в 0.102", "What's new in 0.102"),
+        listOf(
+            tr("Быстрее пролистывание больших тетрадей", "Faster scrolling in large notebooks") to tr("Уехавшие за экран страницы пропускаются при загрузке и рендере, декодирование страниц вынесено с общего дискового потока, а облачная синхронизация работает с фоновым приоритетом.", "Off-screen pages are skipped during loading and rendering, page decoding no longer blocks the shared disk thread, and cloud sync runs at background priority."),
+            tr("Надёжность по аудиту", "Reliability fixes from audit") to tr("Исправлено 20 ошибок сохранности данных, многопоточности, синхронизации, PDF, окна увеличения и редактирования фото; добавлены автоматические правила в SafetyRulesTest.", "Fixed 20 bugs across data safety, concurrency, sync, PDF, zoom window and photo editing; added automated rules in SafetyRulesTest."),
+        ),
+    ),
+    Topic(
         tr("Новое в 0.101", "What's new in 0.101"),
         listOf(
             tr("Отмена стирания ответа", "Undo erasing an answer") to tr("Стёртый ластиком ответ, график или красную черту теперь можно вернуть кнопкой «Отменить» (и снова убрать кнопкой «Повторить»).", "An answer, graph or red cross-out erased with the eraser can now be brought back with Undo (and hidden again with Redo)."),

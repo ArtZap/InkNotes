@@ -152,8 +152,14 @@ private fun FixContent(c: EditorController, answer: PageAnswer, d: MathNotes.Dra
         } else {
             val wheels = d.rows.map { row -> Correct.text(row.left, row.left.initial) to row.right?.let { Correct.text(it, it.initial) } }
             val texts = rows.zip(wheels) { (pl, pr), (wl, wr) -> (pl ?: wl) to (pr ?: wr) }
+            fun sameSide(a: String, b: String?): Boolean {
+                if (b == null) return false
+                if (a == b) return true
+                val pa = MathPage.parseText(a) ?: return false
+                return pa == MathPage.parseText(b)
+            }
             val same = texts.zip(wheels).all { (t, w) ->
-                MathPage.parseText(t.first) == MathPage.parseText(w.first) && (t.second == null || MathPage.parseText(t.second!!) == w.second?.let { MathPage.parseText(it) })
+                sameSide(t.first, w.first) && (t.second == null || sameSide(t.second!!, w.second))
             }
             if (same) null else texts.joinToString("\n") { (l, r) -> l + (r?.let { " = $it" } ?: "") }
         }

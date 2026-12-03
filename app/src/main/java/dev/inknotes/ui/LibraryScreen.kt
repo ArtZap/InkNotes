@@ -332,7 +332,7 @@ fun LibraryScreen(
                     selFolders = selFolders + folders.filter { it.parent == folderId }.map { it.id }
                 }) { Text(tr("Выбрать все здесь", "Select all here")) }
                 Button(enabled = selNotebooks.isNotEmpty() || selFolders.isNotEmpty(), onClick = {
-                    val name = if (selNotebooks.isEmpty() && selFolders.size == 1) folders.first { it.id in selFolders }.name else tr("Тетради", "Notebooks")
+                    val name = if (selNotebooks.isEmpty() && selFolders.size == 1) folders.firstOrNull { it.id in selFolders }?.name ?: tr("Тетради", "Notebooks") else tr("Тетради", "Notebooks")
                     export(selFolders, selNotebooks, name)
                     selecting = false
                 }) { Text(tr("Экспорт…", "Export…")) }
