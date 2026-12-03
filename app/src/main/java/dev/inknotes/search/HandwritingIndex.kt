@@ -99,7 +99,9 @@ class HandwritingIndex(
     private class PageText(val signature: String, val lines: List<TextLine>, val stamp: String? = null)
 
     init {
-        if (enabledPref()) enable()
+        if (enabledPref()) {
+            if (Looper.myLooper() == Looper.getMainLooper()) enable() else main.post { enable() }
+        }
     }
 
     /** Until when (uptime) the library is not read through: the start of the app. */
@@ -157,8 +159,8 @@ class HandwritingIndex(
     fun recognizeText(strokes: List<PageStroke>, onResult: (String?) -> Unit) {
         if (state != State.Ready) return onResult(null)
         val ink = strokes.filter { it.kind.isInk }
-        submit {
-            val lines = recognize(ink)
+        submit(onFailure = { main.post { onResult(null) } }) {
+            val lines = runCatching { recognize(ink) }.getOrNull()
             main.post { onResult(lines?.joinToString("\n") { it.text }) }
         }
     }
@@ -169,8 +171,8 @@ class HandwritingIndex(
      */
     fun recognizeLines(strokes: List<PageStroke>, onResult: (List<TextLine>?) -> Unit) {
         if (state != State.Ready) return onResult(null)
-        submit {
-            val lines = recognize(strokes)
+        submit(onFailure = { main.post { onResult(null) } }) {
+            val lines = runCatching { recognize(strokes) }.getOrNull()
             main.post { onResult(lines) }
         }
     }
@@ -217,32 +219,36 @@ class HandwritingIndex(
     }
 
     /** Recognized lines of a page, top to bottom (empty if not recognized yet). */
-    fun pageText(nb: Notebook, pageId: String, onResult: (List<TextLine>) -> Unit) = submit {
-        val lines = load(nb.id)[pageId]?.lines.orEmpty()
-        main.post { onResult(lines) }
-    }
+    fun pageText(nb: Notebook, pageId: String, onResult: (List<TextLine>) -> Unit) =
+        submit(onFailure = { main.post { onResult(emptyList()) } }) {
+            val lines = runCatching { load(nb.id)[pageId]?.lines.orEmpty() }.getOrDefault(emptyList())
+            main.post { onResult(lines) }
+        }
 
     /**
      * Finds [query] in notebook titles and handwritten text, in [only] one notebook or the
      * whole library; results arrive on the main thread.
      */
-    fun search(query: String, only: Notebook? = null, onResult: (List<SearchHit>) -> Unit) = submit {
-        val hits = ArrayList<SearchHit>()
-        if (TextLines.normalize(query).isNotEmpty()) {
-            val notebooks = if (only != null) listOf(only) else repo.list()
-            for (nb in notebooks) {
-                if (only == null && TextLines.matches(query, listOf(nb.title))) hits += SearchHit(nb, 0, null)
-                val text = load(nb.id)
-                nb.pageIds.forEachIndexed { index, pageId ->
-                    for (line in text[pageId]?.lines.orEmpty()) {
-                        if (TextLines.matches(query, listOf(line.text) + line.alternatives)) hits += SearchHit(nb, index, line)
+    fun search(query: String, only: Notebook? = null, onResult: (List<SearchHit>) -> Unit) =
+        submit(onFailure = { main.post { onResult(emptyList()) } }) {
+            val hits = ArrayList<SearchHit>()
+            runCatching {
+                if (TextLines.normalize(query).isNotEmpty()) {
+                    val notebooks = if (only != null) listOf(only) else repo.list()
+                    for (nb in notebooks) {
+                        if (only == null && TextLines.matches(query, listOf(nb.title))) hits += SearchHit(nb, 0, null)
+                        val text = load(nb.id)
+                        nb.pageIds.forEachIndexed { index, pageId ->
+                            for (line in text[pageId]?.lines.orEmpty()) {
+                                if (TextLines.matches(query, listOf(line.text) + line.alternatives)) hits += SearchHit(nb, index, line)
+                            }
+                        }
+                        speechHits(nb, query, hits)
                     }
                 }
-                speechHits(nb, query, hits)
             }
+            main.post { onResult(hits) }
         }
-        main.post { onResult(hits) }
-    }
 
     /** What was said in the notebook's lectures (transcripts), each on the page written then. */
     private fun speechHits(nb: Notebook, query: String, hits: MutableList<SearchHit>) {
@@ -264,9 +270,10 @@ class HandwritingIndex(
 
     // ------------------------------------------------------------ index thread
 
-    private fun submit(block: () -> Unit) {
+    private fun submit(onFailure: (() -> Unit)? = null, block: () -> Unit) {
         // A failure must cost a page's text, never the app.
-        runCatching { exec.execute { runCatching(block) } }
+        runCatching { exec.execute { runCatching(block).onFailure { onFailure?.invoke() } } }
+            .onFailure { onFailure?.invoke() }
     }
 
     /** Returns whether the notebook's text changed (and was saved, if [save]). */

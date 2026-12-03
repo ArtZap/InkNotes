@@ -617,6 +617,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
         totalHeight = max(0f, y - PAGE_GAP)
         clearSelection()
         clearPendingArea()
+        if (zoomPad != null && zoomRegionPage !in tops.indices) closeZoomPad()
         // A page of another width came or went: same place and zoom, refitted.
         if (worldWidth != oldWidth && width > 0 && n > 0) refit(width, keepZoom) else applyViewport()
     }
@@ -1798,7 +1799,15 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
 
     /** A line begun in the zoom window: its live brush, stored on [page] when it ends. */
     internal fun startPadStroke(ink: InProgressStrokesView, e: MotionEvent, pointerId: Int, page: Int, padToPage: Matrix): InProgressStrokeId? {
-        if (doc(page) == null) return null
+        if (source?.pageLocked(page) == true) {
+            listener?.onPageLocked(page)
+            return null
+        }
+        val d = source?.let { it.loadedDocument(page) ?: it.awaitDocument(page, PEN_WAIT_MS) }
+        if (d == null) {
+            listener?.onPageNotReady(page)
+            return null
+        }
         clearSelection()
         val (brush, wet) = newWet(page)
         val id = ink.startStroke(e, pointerId, brush, padToPage, Matrix())
@@ -1980,7 +1989,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
                 stroke.copy(stroke.brush.copyWithColorIntArgb(colorIntArgb = wet.color, size = wet.size))
             }
             val doc = doc(wet.page) ?: continue
-            if (scribbleErase && (wet.kind == InkKind.PEN || wet.kind == InkKind.PENCIL || wet.kind == InkKind.FOUNTAIN)) {
+            if (scribbleErase && stored.inputs.size >= 12 && (wet.kind == InkKind.PEN || wet.kind == InkKind.PENCIL || wet.kind == InkKind.FOUNTAIN)) {
                 val gone = runCatching { Scribble.covered(stored, doc.strokes.filter(::editable)) }.getOrNull()
                 if (gone != null) {
                     val drop: MutableSet<PageStroke> = Collections.newSetFromMap(IdentityHashMap())
@@ -2980,6 +2989,10 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
         val t = PageEdits.Transform.of(kx, ky, anchorX, anchorY, angle, turnX, turnY, dx, dy)
         // Dropped mostly on another page: the selection moves over to it.
         val target = dropPage(t)
+        if (target != null && target != selectionPage && source?.pageLocked(target) == true) {
+            listener?.onPageLocked(target)
+            return
+        }
         val dst = target?.takeIf { it != selectionPage }?.let(::doc)
         if (target != null && dst != null) {
             val src = selectionPage
@@ -3982,6 +3995,22 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
                     PageCache.Result.NOT_READY -> {
                         pageRenderer.drawBackground(canvas, edgeWidth = 1f / scale)
                         src.thumbnail(i)?.let { canvas.drawBitmap(it, null, RectF(0f, 0f, widths[i], heights[i]), thumbPaint) }
+                        // Only overlay strictly appended strokes (pure append after load) so erasures/undos never double-draw.
+                        if (doc.strokes !== doc.initialStrokes && doc.strokes.size > doc.initialStrokes.size) {
+                            val init = doc.initialStrokes
+                            var pureAppend = true
+                            for (k in init.indices) if (init[k] !== doc.strokes[k]) { pureAppend = false; break }
+                            if (pureAppend) {
+                                val added = doc.strokes.subList(init.size, doc.strokes.size).filter { it !in out }
+                                val hi = added.filter { it.kind == InkKind.HIGHLIGHTER }
+                                if (hi.isNotEmpty()) {
+                                    pageRenderer.beginHighlighter(canvas)
+                                    for (s in hi) pageRenderer.drawStroke(canvas, s, toScreen)
+                                    pageRenderer.endHighlighter(canvas)
+                                }
+                                pageRenderer.drawInk(canvas, added.filter { it.kind.isInk }, toScreen)
+                            }
+                        }
                     }
                 }
                 // The selection lies on top; while dragged it is drawn above all pages instead.

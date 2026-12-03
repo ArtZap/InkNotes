@@ -13,6 +13,9 @@ import dev.inknotes.data.PageStroke
  */
 class PageDocument(val pageId: String, initial: PageContent) {
 
+    /** Strokes as initially loaded: lets the editor draw newly written strokes over the thumbnail before the page cache renders. */
+    val initialStrokes: List<PageStroke> = initial.strokes
+
     var strokes: List<PageStroke> = initial.strokes
         private set
     var fills: List<PageFill> = initial.fills

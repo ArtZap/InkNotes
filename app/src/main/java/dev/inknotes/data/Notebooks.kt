@@ -309,7 +309,7 @@ class NotebookRepository(filesDir: File) {
      * download there would freeze the app. What they need from the library they take from
      * [io] in short steps.
      */
-    private val transfer = Executors.newSingleThreadExecutor { r -> Thread(r, "notebook-transfer") }
+    private val transfer = Executors.newSingleThreadExecutor { r -> backgroundThread("notebook-transfer", r) }
 
     /** Pages that could not be read for a reason other than damage (too little memory, newer app). */
     private val unreadable = java.util.Collections.synchronizedSet(HashSet<String>())
@@ -416,6 +416,7 @@ class NotebookRepository(filesDir: File) {
      * folder with no pages, or the leftover of a notebook that is in the trash.
      */
     private fun recoverMeta(dir: File, cause: Throwable): Notebook? {
+        if (cause is IOException || cause is OutOfMemoryError) return null
         if (!UUID_RE.matches(dir.name) || !dir.isDirectory) return null
         if (File(trashDir(), dir.name).exists()) return null
         val pagesDir = File(dir, "pages")
@@ -741,7 +742,11 @@ class NotebookRepository(filesDir: File) {
         val movable = folderIds.filter { id -> target == null || target !in FolderTree.subtree(folders, id) }.toSet()
         val moved = folders.filter { it.id in movable && it.parent != target }
         if (moved.isNotEmpty()) writeFolders(folders.map { if (it in moved) it.copy(parent = target) else it })
-        notebooks.filter { it.folder != target }.map { nb -> nb.copy(folder = target).also(::writeMetaNow) } to moved.size
+        notebooks.filter { it.folder != target }.map { nb ->
+            val updated = nb.copy(folder = target)
+            libraryEdits.computeIfPresent(nb.id) { _, cur -> cur.copy(folder = target) }
+            updated.also(::writeMetaNow)
+        } to moved.size
     }
 
     fun renameFolder(folder: Folder, name: String) = onIo {
@@ -757,7 +762,10 @@ class NotebookRepository(filesDir: File) {
         for (dir in root.listFiles().orEmpty()) {
             if (dir.name.startsWith(".")) continue
             val nb = runCatching { readMeta(dir) }.getOrNull() ?: continue
-            if (nb.folder == folder.id) writeMetaNow(nb.copy(folder = parent))
+            if (nb.folder == folder.id) {
+                libraryEdits.computeIfPresent(nb.id) { _, cur -> cur.copy(folder = parent) }
+                writeMetaNow(nb.copy(folder = parent))
+            }
         }
     }
 
@@ -1156,7 +1164,7 @@ class NotebookRepository(filesDir: File) {
                 }
                 Triple(fileName, bitmap.width, bitmap.height)
             }.getOrNull()
-            bitmap.recycle()
+            // Do not recycle: PhotoEditorDialog may still draw the same bitmap for photos <= PREVIEW_SIDE.
             main.post { onDone(result) }
         }
     }
@@ -1622,7 +1630,7 @@ class NotebookRepository(filesDir: File) {
                                 val counted = CountingStream(KeepOpenInput(zip))
                                 val r = readArchive({ counted }, budget)
                                 // Whatever follows the notebook's own zip is read with the same caps.
-                                total += counted.count + readCapped(zip, MAX_ARCHIVE_ENTRY_BYTES, keep = false).size.toLong()
+                                total += counted.count + skipCapped(zip, MAX_ARCHIVE_ENTRY_BYTES)
                                 if (total > MAX_BUNDLE_BYTES) {
                                     if (r is ArchiveImport.Ready) deleteQuietly(r.staging)
                                     throw ArchiveError(tr("Файл слишком большой", "The file is too large"))
@@ -1633,8 +1641,9 @@ class NotebookRepository(filesDir: File) {
                                 }
                             }
                             else -> {
-                                // Unknown entries are drained with a cap, never stored.
-                                readCapped(zip, MAX_ARCHIVE_ENTRY_BYTES, keep = false)
+                                // Unknown entries are drained with a cap and counted toward total bundle bytes.
+                                total += skipCapped(zip, minOf(MAX_ARCHIVE_ENTRY_BYTES, (MAX_BUNDLE_BYTES - total).coerceAtLeast(0L)))
+                                if (total > MAX_BUNDLE_BYTES) throw ArchiveError(tr("Файл слишком большой", "The file is too large"))
                             }
                         }
                     }
@@ -1670,6 +1679,18 @@ class NotebookRepository(filesDir: File) {
             staged.values.forEach { deleteQuietly(it.staging) }
             throw e
         }
+    }
+
+    private fun skipCapped(input: InputStream, cap: Long): Long {
+        val buf = ByteArray(16 * 1024)
+        var n = 0L
+        while (true) {
+            val r = input.read(buf)
+            if (r < 0) break
+            n += r
+            if (n > cap) throw ArchiveError(tr("Файл слишком большой", "The file is too large"))
+        }
+        return n
     }
 
     private fun readCapped(input: InputStream, cap: Long, keep: Boolean = true): ByteArray {
@@ -1850,31 +1871,59 @@ class NotebookRepository(filesDir: File) {
 
     fun loadPhoto(nb: Notebook, name: String): Bitmap? = loadPhoto(nb, name, MAX_PHOTO_SIDE)
 
+    /** Per-file generation bumped on [io] whenever a page file is written, replaced or set aside. */
+    private val pageGen = java.util.concurrent.ConcurrentHashMap<String, Long>()
+
+    private fun bumpPageGen(path: String): Long = (pageGen[path] ?: 0L).let { next ->
+        val v = next + 1L
+        pageGen[path] = v
+        v
+    }
+
     fun loadPage(nb: Notebook, pageId: String): PageContent {
         val file = pageFile(nb.id, pageId)
-        return onIo {
-            if (!file.exists()) return@onIo PageContent.EMPTY
-            var reading = true
+        val snap = onIo {
+            val gen = pageGen[file.path] ?: 0L
+            if (!file.exists()) return@onIo null
             try {
-                val bytes = file.readBytes()
-                reading = false
-                // Pages on this device are read with the wider limits: one written by a version
-                // that did not keep to the strict ones still opens (see PageCodec.Limits).
-                PageCodec.decode(bytes, PageCodec.Limits.OWN).also { unreadable -= file.path }
+                file.readBytes() to gen
             } catch (t: Throwable) {
                 Log.e(TAG, "page $pageId not loaded", t)
-                when (PageCopies.failure(t, reading)) {
+                // Storage or memory trouble while reading: keep the file locked and intact.
+                unreadable += file.path
+                null
+            }
+        } ?: return PageContent.EMPTY
+        val (bytes, gen) = snap
+        // Decode outside the single-threaded notebook-io executor so heavy pages never block
+        // other reads, writes or the editor's page loader.
+        return try {
+            // Pages on this device are read with the wider limits: one written by a version
+            // that did not keep to the strict ones still opens (see PageCodec.Limits).
+            val content = PageCodec.decode(bytes, PageCodec.Limits.OWN)
+            onIo { if ((pageGen[file.path] ?: 0L) == gen) unreadable -= file.path }
+            content
+        } catch (t: Throwable) {
+            Log.e(TAG, "page $pageId not loaded", t)
+            val failure = PageCopies.failure(t, reading = false)
+            onIo {
+                // Only act if the file has not been overwritten/replaced since we read its bytes.
+                if ((pageGen[file.path] ?: 0L) != gen) return@onIo
+                when (failure) {
                     // Not a page: set aside, so the empty page that replaces it destroys nothing.
                     PageCopies.Failure.DAMAGED -> {
                         val aside = File(file.parentFile, "${file.name}.broken-${System.currentTimeMillis()}")
-                        if (file.renameTo(aside)) damaged[file.path] = aside.name
+                        if (file.exists() && file.renameTo(aside)) {
+                            bumpPageGen(file.path)
+                            damaged[file.path] = aside.name
+                        }
                     }
                     // Storage or memory trouble, or a newer app's page: the file is probably fine.
                     // It stays as it is and nothing is written over it (see savePageAsync).
                     PageCopies.Failure.LOCKED -> unreadable += file.path
                 }
-                PageContent.EMPTY
             }
+            PageContent.EMPTY
         }
     }
 
@@ -1882,11 +1931,12 @@ class NotebookRepository(filesDir: File) {
      * Like [loadPage], but null when the page has a file that could not be read (it is shown
      * empty in the editor): for exports, which must not pass such a page off as blank.
      */
-    fun readPage(nb: Notebook, pageId: String): PageContent? = onIo {
+    fun readPage(nb: Notebook, pageId: String): PageContent? {
         val file = pageFile(nb.id, pageId)
-        if (!file.exists()) return@onIo PageContent.EMPTY
+        val exists = onIo { file.exists() }
+        if (!exists) return PageContent.EMPTY
         val content = loadPage(nb, pageId)
-        if (file.path in unreadable || !file.exists()) null else content
+        return onIo { if (file.path in unreadable || !file.exists()) null else content }
     }
 
     /** Size and time of a page's file: changes whenever the page is saved ("-" when there is none). */
@@ -1951,6 +2001,7 @@ class NotebookRepository(filesDir: File) {
                 main.post { onFailed?.invoke() ?: writeFailed() }
                 return@background
             }
+            bumpPageGen(file.path)
             unreadable -= file.path
             pruneCopies(file)
             // Only now: what is indexed for search is what is on disk.
@@ -2236,13 +2287,14 @@ class NotebookRepository(filesDir: File) {
         val nb = libraryEdits[given.id]?.let { given.withLibraryOf(it) } ?: given
         val (file, bytes) = encodeFitting(nb)
         latestMeta[nb.id] = nb
-        background { writeMetaOrRetry(nb.id, file, bytes) }
+        background { writeMetaOrRetry(nb.id, nb, file, bytes) }
     }
 
     /** The newest notebook.json asked for, by notebook: what a retry writes. */
     private val latestMeta = java.util.concurrent.ConcurrentHashMap<String, Notebook>()
 
-    private fun writeMetaOrRetry(id: String, file: File, bytes: ByteArray) {
+    private fun writeMetaOrRetry(id: String, expected: Notebook, file: File, bytes: ByteArray) {
+        if (latestMeta[id] !== expected) return
         try {
             atomicWrite(file) { it.write(bytes) }
         } catch (e: java.io.IOException) {
@@ -2251,7 +2303,7 @@ class NotebookRepository(filesDir: File) {
             // Tried again a little later with the newest one (an older one never wins).
             main.postDelayed({
                 val nb = latestMeta[id] ?: return@postDelayed
-                if (!dir(id).isDirectory) return@postDelayed
+                if (nb !== expected || !dir(id).isDirectory) return@postDelayed
                 writeMeta(nb)
             }, WRITE_RETRY_MS)
         }
@@ -2284,6 +2336,7 @@ class NotebookRepository(filesDir: File) {
 
     /** For code already running on the IO thread. */
     private fun writeMetaNow(nb: Notebook) {
+        latestMeta[nb.id] = nb
         val (file, bytes) = encodeFitting(nb)
         atomicWrite(file) { it.write(bytes) }
     }

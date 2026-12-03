@@ -41,30 +41,36 @@ class PdfText(context: Context) : Closeable {
 
     /** Words and links of page [index] of [file], on the main thread; null when it can't be read. */
     fun pageAsync(file: File, index: Int, onDone: (Page?) -> Unit) {
-        exec.execute {
-            val page = runCatching { Reader.readPage(doc(file), index) }
-                .onFailure { android.util.Log.w(TAG, "page $index of ${file.name}", it) }
-                .getOrNull()
-            main.post { onDone(page) }
-        }
+        runCatching {
+            exec.execute {
+                val page = runCatching { Reader.readPage(doc(file), index) }
+                    .onFailure { android.util.Log.w(TAG, "page $index of ${file.name}", it) }
+                    .getOrNull()
+                main.post { onDone(page) }
+            }
+        }.onFailure { main.post { onDone(null) } }
     }
 
     /** The PDF's contents (empty when it has none), blocking: not on the main thread. */
     fun outlineBlocking(file: File): List<PdfOutlineItem> =
-        exec.submit<List<PdfOutlineItem>> { runCatching { Reader.readOutline(doc(file)) }.getOrDefault(emptyList()) }.get()
+        runCatching { exec.submit<List<PdfOutlineItem>> { runCatching { Reader.readOutline(doc(file)) }.getOrDefault(emptyList()) }.get() }.getOrDefault(emptyList())
 
     fun outlineAsync(file: File, onDone: (List<PdfOutlineItem>) -> Unit) {
-        exec.execute {
-            val items = runCatching { Reader.readOutline(doc(file)) }.getOrDefault(emptyList())
-            main.post { onDone(items) }
-        }
+        runCatching {
+            exec.execute {
+                val items = runCatching { Reader.readOutline(doc(file)) }.getOrDefault(emptyList())
+                main.post { onDone(items) }
+            }
+        }.onFailure { main.post { onDone(emptyList()) } }
     }
 
     override fun close() {
-        exec.execute {
-            runCatching { openDoc?.close() }
-            openDoc = null
-            openFile = null
+        runCatching {
+            exec.execute {
+                runCatching { openDoc?.close() }
+                openDoc = null
+                openFile = null
+            }
         }
         exec.shutdown()
     }
@@ -157,10 +163,17 @@ class PdfText(context: Context) : Closeable {
                 val right = max(u1, u2)
                 val bottom = max(v1, v2)
                 return when (val action = link.action) {
-                    is PDActionURI -> action.uri?.takeIf { it.isNotBlank() }?.let { PdfLink(left, top, right, bottom, url = it) }
+                    is PDActionURI -> action.uri?.takeIf(::isSafeLinkUri)?.let { PdfLink(left, top, right, bottom, url = it) }
                     is PDActionGoTo -> target(doc, action.destination)?.let { (p, y) -> PdfLink(left, top, right, bottom, p, y) }
                     else -> target(doc, link.destination)?.let { (p, y) -> PdfLink(left, top, right, bottom, p, y) }
                 }
+        }
+
+        /** Only allow safe external schemes from third-party PDFs (no intent://, tel:, file://, javascript:). */
+        internal fun isSafeLinkUri(uri: String): Boolean {
+            if (uri.isBlank()) return false
+            val scheme = runCatching { java.net.URI(uri.trim()).scheme?.lowercase(java.util.Locale.ROOT) }.getOrNull() ?: return false
+            return scheme == "http" || scheme == "https" || scheme == "mailto"
         }
 
         /** Page (from 0) and the place down it (0…1) a destination goes to. */

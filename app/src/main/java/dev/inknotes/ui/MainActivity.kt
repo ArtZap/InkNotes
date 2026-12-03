@@ -790,7 +790,10 @@ class MainActivity : ComponentActivity() {
         // players, PDF readers, threads). One that is recording keeps on (its notification).
         if (isFinishing && !isChangingConfigurations) {
             for (t in tabs + sideTabs) {
-                if (t.recordingSince != null) continue
+                if (t.recordingSince != null) {
+                    t.closeAfterRecording = true
+                    continue
+                }
                 runCatching { t.flush() }
                 runCatching { t.close() }
             }

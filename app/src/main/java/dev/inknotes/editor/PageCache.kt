@@ -72,6 +72,7 @@ internal class PageCache(private val invalidate: () -> Unit) {
         var excluded: Set<Any> = emptySet()
         var rendering = false
         var again = false
+        @Volatile
         var lastUse = 0L
 
         /** After a picture that could not be made (out of memory): not before this (uptime). */
@@ -92,6 +93,7 @@ internal class PageCache(private val invalidate: () -> Unit) {
     private val patcher = PageRenderer()
     private val bitmapPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val dst = RectF()
+    @Volatile
     private var frame = 0L
 
     /** Forget every picture (theme or paper changed for all pages). */
@@ -465,7 +467,20 @@ internal class PageCache(private val invalidate: () -> Unit) {
         val pictures = if (images.isEmpty()) emptyMap() else images.associate { it.file to picture(it.file) }
         runCatching {
             exec.execute {
+                // Scrolled off-screen while waiting in the queue: skip immediately so visible pages render first.
+                fun offScreen() = frame - e.lastUse > 2
+                if (offScreen()) {
+                    main.post {
+                        e.rendering = false
+                        if (e.again) {
+                            e.again = false
+                            invalidate()
+                        }
+                    }
+                    return@execute
+                }
                 // Out of memory at this scale: half of it (a less sharp page beats none).
+                var aborted = false
                 fun draw(at: Float): Tiles? {
                     val w = max(1, (look.width * at).toInt())
                     val h = max(1, (look.height * at).toInt())
@@ -510,6 +525,11 @@ internal class PageCache(private val invalidate: () -> Unit) {
                     return try {
                         // Render directly into mutable strips (half the peak memory, no full-page copy).
                         for (n in 0 until stripCount) {
+                            if (offScreen()) {
+                                aborted = true
+                                for (b in strips) b.recycle()
+                                return null
+                            }
                             val y = n * STRIP_PX
                             val sh = min(STRIP_PX, h - y)
                             val strip = Bitmap.createBitmap(w, sh, Bitmap.Config.ARGB_8888)
@@ -543,10 +563,17 @@ internal class PageCache(private val invalidate: () -> Unit) {
                     }
                 }
                 var drawnAt = scale
-                val bitmap = draw(scale) ?: draw(scale / 2f).also { drawnAt = scale / 2f }
+                val bitmap = draw(scale) ?: if (aborted) null else draw(scale / 2f).also { drawnAt = scale / 2f }
                 main.post {
                     e.rendering = false
                     if (entries[doc] !== e) return@post
+                    if (aborted) {
+                        if (e.again) {
+                            e.again = false
+                            invalidate()
+                        }
+                        return@post
+                    }
                     if (bitmap == null) {
                         // Not drawn even smaller: tried again a little later, not on every frame
                         // (each try failing again); the old picture and its look stay.

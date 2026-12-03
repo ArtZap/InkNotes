@@ -2,7 +2,7 @@
 
 Обновляется с каждой версией. На 30.11.2026. Сводка и как продолжать работу — [HANDOFF.md](HANDOFF.md).
 
-**Сейчас: `main` = 0.101 (versionCode 80).** Слито по порядку: 0.39–0.66 раньше, 0.67–0.72 — 23.11 (PR #38–43), 0.73–0.95 — 29.11 (PR #44–66), 0.96 — 30.11 (PR #67), 0.97–0.99 — PR #68–70, 0.100 — PR #71, 0.101 — 03.12 (проверено на планшете).
+**Сейчас: `main` = 0.102 (versionCode 81).** Слито по порядку: 0.39–0.66 раньше, 0.67–0.72 — 23.11 (PR #38–43), 0.73–0.95 — 29.11 (PR #44–66), 0.96 — 30.11 (PR #67), 0.97–0.99 — PR #68–70, 0.100 — PR #71, 0.101 — PR #72, 0.102 — 03.12 (проверено на планшете).
 
 Ниже — история с 15.11.
 
@@ -328,7 +328,11 @@
 - Графики (просьба владельца): в окне графика кнопка «Как прочитано» — окно исправления формулы y = … (`fixGraph`; для картинки графика формула ищется по ключу картинки). После «Готово» картинка графика перерисовывается на месте с прежним видом (`redrawCorrectedGraph`).
 - Проверить на планшете: «Обрезка» — крест из двух линий, Т, линия поперёк прямоугольника; цепочка «a = 2·3 = 6» без лишнего ответа; 1/2,5 =; система → «Нет нужного» → калькулятор, кнопки 1/2, «Готово», ответ меняется; окно открыть снова — набранное на месте; график → «Как прочитано» → исправить функцию → график и его картинка в тетради обновились.
 
-**0.101 — в ветке `claude/v0.101-undo-perf` (от `main` = 0.100).** Отмена стирания ответа, пакетная отрисовка разметки и сверка лицензий для Google Play.
+**0.102 — в ветке `claude/v0.102-audit` (от `main` = 0.101).** Ускорение скролла больших тетрадей + 20 исправлений по полному аудиту + 7 новых правил в `SafetyRulesTest`. Проверено на Huawei MatePad (`BAH4-W09`, Android 10): 136/136 инструментальных тестов, 10/10 `SafetyRulesTest`, `lintDebug` (0 новых ошибок), стресс-тест 300 страниц (143 МБ, ~291 МБ PSS).
+- **Быстрый скролл и загрузка (`Notebooks`, `EditorController`, `PageCache`, `PageDocument`, `PageEditorView`)**: декодирование страниц вынесено из `onIo` (с поколением файла `pageGen`), `notebook-transfer` переведён на фоновый приоритет, пропуск уехавших за экран страниц в `PageCache.render` и `loader`, фолбэк в `awaitDocument`, отрисовка дописанных штрихов поверх миниатюры в `Result.NOT_READY`.
+- **Аудит надёжности**: `recoverMeta` не перетирает `notebook.json` при `IOException`/`OOM`; `writeMetaNow` обновляет `latestMeta`; `moveAll`/`deleteFolder` синхронизируют `libraryEdits`; `deleteLayer` вызывает `onDocumentChanged()`; `flush()` разделяет `savingRevision` и `savedRevision`; `saveImageAsync` не ресайклит `Bitmap`; `readBundle` учитывает неизвестные записи через `skipCapped`; `DriveSync` всегда проверяет `busy()` и пробрасывает `400 invalid_grant`; `CloudSync.resolveHeld` переносит `keepHere` в фон; `PdfPages`/`PdfText.close()` защищены `runCatching`; ссылки PDF фильтруются по `http`/`https`/`mailto`; `HandwritingIndex.init` переносит `enable()` на main thread и гарантирует вызов `onResult`; `ZoomPad` защищён от залипания касания, `pageLocked` и удаления страницы; `MathNotes` поддерживает нескольких слушателей `onReady`; `EditorController.close()` отменяет `Handler`-колбэки и `MainActivity.onDestroy()` закрывает вкладку после записи; исправлены `FixDialog.pinnedTyped` и `LibraryScreen` экспорт папки.
+
+**0.101 — в ветке `claude/v0.101-undo-perf` (от `main` = 0.100), слита в `main`.** Отмена стирания ответа, пакетная отрисовка разметки и сверка лицензий для Google Play.
 - **Отмена/повтор стирания ответа (`EditorController`)**: по замечанию владельца на планшете — стёртый ластиком ответ, график или красная черта теперь пишутся в общий стек `undoPages`/`redoPages` (`HistoryStep` + `HiddenAnswer`); «Отменить» снимает `hideKey` в `FixStore` и сразу возвращает ответ на экран, «Повторить» снова скрывает.
 - **Пакетная отрисовка разметки (`PageRenderer`) и оверлеи (`PageEditorView`)**: `DOTS` рисуются одним вызовом `canvas.drawPoints`, `GRID`, `MILLIMETER` и `LINED`/`FINE_LINED` — пакетным `canvas.drawLines`; оставшиеся `DashPathEffect` (`linkPaint`, `guidePaint`) кешируются по `scale`; в `drawSpoilers` передаётся `visibleRect(i)`.
 - **Лицензии к Google Play (`HelpScreen`, `docs/PLAY.md`)**: сверены все транзитивные зависимости `releaseRuntimeClasspath`; добавлен Bouncy Castle (MIT, внутри `PdfBox-Android`).
