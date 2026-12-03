@@ -91,14 +91,25 @@ object Hatch {
 
         canvas.save()
         canvas.rotate(s.angle, ox, oy)
-        // The fill's bounds seen from pattern space.
+        // Compute adaptive step from the unclipped bounds so adjacent strips and patches always
+        // pick the exact same spacing (no seams at strip boundaries).
         rotation.setRotate(-s.angle, ox, oy)
-        rotation.mapRect(area, b)
-        val r = area
+        rotation.mapRect(area, bounds)
         var step = max(s.spacing * s.scale, MIN_STEP)
         // Grid and bricks draw two families of lines per cell.
         val budget = if (pattern == FillPattern.CROSS || pattern == FillPattern.BRICKS) maxCells / 2 else maxCells
-        while ((r.width() / step + 1) * (r.height() / step + 1) > budget) step *= 1.5f
+        while ((area.width() / step + 1) * (area.height() / step + 1) > budget) step *= 1.5f
+        // Expand the clipped area outward so thick strokes, dots and waves whose centres lie
+        // just outside the clip still render their overlap seamlessly across strip edges.
+        val pad = w * 2f + step * 0.5f
+        b.set(
+            max(bounds.left - pad, clip.left.toFloat() - pad),
+            max(bounds.top - pad, clip.top.toFloat() - pad),
+            kotlin.math.min(bounds.right + pad, clip.right.toFloat() + pad),
+            kotlin.math.min(bounds.bottom + pad, clip.bottom.toFloat() + pad),
+        )
+        rotation.mapRect(area, b)
+        val r = area
 
         plain.rewind()
         effect.rewind()

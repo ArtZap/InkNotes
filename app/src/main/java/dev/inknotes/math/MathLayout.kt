@@ -156,78 +156,90 @@ object MathLayout {
 
     /** Fraction bars stay alone; other strokes that overlap like the parts of one symbol are joined. */
     internal fun items(strokes: List<Ink>, h: Float): List<Item> {
-        val bars = strokes.filter { isBar(it, strokes, h) }.toSet()
+        val n = strokes.size
+        val isBarArr = BooleanArray(n) { isBar(strokes[it], strokes, h) }
+        val barList = ArrayList<Ink>()
+        for (i in 0 until n) if (isBarArr[i]) barList.add(strokes[i])
         // Brackets, ∫ and √ hold other symbols without being part of them; a plain upright
         // (the stem of d, a 1) is not one of them.
-        val containers = strokes.filter {
-            (tallShape(Glyph(listOf(it)), h) in CONTAINER_SHAPES && !crossedUpright(it, strokes, h)) || isRadical(it, h)
-        }.toSet()
-        val rings = BooleanArray(strokes.size) { ring(strokes[it], h) }
-        val parent = IntArray(strokes.size) { it }
+        val isContainerArr = BooleanArray(n) {
+            val s = strokes[it]
+            (tallShape(Glyph(listOf(s)), h) in CONTAINER_SHAPES && !crossedUpright(s, strokes, h)) || isRadical(s, h)
+        }
+        val rings = BooleanArray(n) { ring(strokes[it], h) }
+        val parent = IntArray(n) { it }
         fun find(i: Int): Int {
             var x = i
-            while (parent[x] != x) x = parent[x]
+            while (parent[x] != x) {
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            }
             return x
         }
-        for (i in strokes.indices) for (j in i + 1 until strokes.size) {
+        for (i in 0 until n) {
+            if (isBarArr[i]) continue
             val a = strokes[i]
-            val b = strokes[j]
-            if (a in bars || b in bars) continue
-            // Over and under a fraction bar: numerator and denominator, however close (a small ½).
-            // Not the body of a 5 and its own bar, level with a long low √ beside them (325²).
-            val fiveBar = Tune.rootNotBar > 0f && (cap(a, b, h) || cap(b, a, h))
-            if (!fiveBar && bars.any { bar ->
-                    (
-                        (bar.cy > min(a.bottom, b.bottom) - 0.05f * h && bar.cy < max(a.top, b.top) + 0.05f * h) ||
-                            // a comma of the numerator just touching the bar, a digit of the denominator under it
-                            (Tune.barBetween > 0f && bar.cy > min(a.cy, b.cy) && bar.cy < max(a.cy, b.cy) && bar.width > 2f * h)
-                        ) &&
-                        bar.left < a.right && bar.right > a.left && bar.left < b.right && bar.right > b.left
+            val aContainer = isContainerArr[i]
+            val aRing = rings[i]
+            for (j in i + 1 until n) {
+                if (isBarArr[j]) continue
+                if (find(i) == find(j)) continue
+                val b = strokes[j]
+                // Over and under a fraction bar: numerator and denominator, however close (a small ½).
+                // Not the body of a 5 and its own bar, level with a long low √ beside them (325²).
+                if (barList.isNotEmpty() && barList.any { bar ->
+                        (
+                            (bar.cy > min(a.bottom, b.bottom) - 0.05f * h && bar.cy < max(a.top, b.top) + 0.05f * h) ||
+                                // a comma of the numerator just touching the bar, a digit of the denominator under it
+                                (Tune.barBetween > 0f && bar.cy > min(a.cy, b.cy) && bar.cy < max(a.cy, b.cy) && bar.width > 2f * h)
+                            ) &&
+                            bar.left < a.right && bar.right > a.left && bar.left < b.right && bar.right > b.left
+                    } && !(Tune.rootNotBar > 0f && (cap(a, b, h) || cap(b, a, h)))
+                ) continue
+                if (aContainer || isContainerArr[j]) {
+                    // Only the hooks of a square bracket join a tall stroke.
+                    if (!hookOf(a, b, h) && !hookOf(b, a, h)) continue
                 }
-            ) continue
-            if (a in containers || b in containers) {
-                // Only the hooks of a square bracket join a tall stroke.
-                if (!hookOf(a, b, h) && !hookOf(b, a, h)) continue
+                val xOverlap = min(a.right, b.right) - max(a.left, b.left)
+                val yGap = max(a.top, b.top) - min(a.bottom, b.bottom)
+                val narrow = max(min(a.width, b.width), 0.08f * h)
+                // A degree sign close to the top right of a digit is not part of it.
+                if ((aRing && degreeBeside(a, b, h)) || (rings[j] && degreeBeside(b, a, h))) continue
+                val dot = min(max(a.width, a.height), max(b.width, b.height)) < 0.2f * h
+                // Crossing strokes (+, x, t) touch at a point; a vertical line has no width to overlap.
+                val crossing = yGap <= 0f && (a.cx in b.left..b.right || b.cx in a.left..a.right)
+                // A dash joins what it touches (the top of a 5, the bar of T or π); over a gap it is
+                // a bar of its own (√, an overline).
+                val stackGap = if ((a.isDash && a.width > 0.5f * h) || (b.isDash && b.width > 0.5f * h)) 0.1f * h else Tune.joinGap * h
+                // Two whole symbols one above the other (an exponent written over the next letter, 8
+                // over a d) are taller together than any symbol: not the parts of one, like the
+                // loops of an 8 or a B.
+                val stacked = yGap >= -0.05f * h && !a.isDash && !b.isDash && min(a.height, b.height) >= 0.4f * h &&
+                    max(a.bottom, b.bottom) - min(a.top, b.top) > 1.3f * h
+                val joined = ((xOverlap > Tune.joinOverlap * narrow || crossing) && yGap < stackGap && !stacked) ||
+                    // the flag of 1, the bar of a crossed 7 or z: a short straight tick touching a stroke
+                    tick(a, b, h) || tick(b, a, h) ||
+                    // the top bar of a 5 drawn as its own stroke, just touching the body's top end
+                    cap(a, b, h) || cap(b, a, h) ||
+                    // the dot of i or j, the dots of ÷
+                    (dot && yGap < Tune.dotGap * h && (b.cx in a.left - 0.1f * h..a.right + 0.1f * h || a.cx in b.left - 0.1f * h..b.right + 0.1f * h)) ||
+                    // a big dot well over a short stem: an i written with a thick pen, dotted high
+                    iDot(a, b, h) || iDot(b, a, h) ||
+                    // an x written as two arcs back to back, ")(" touching in the middle
+                    arcsOfX(a, b, h) || arcsOfX(b, a, h)
+                // A decimal comma touching the digit before it (11,88 with the comma under the 8):
+                // a short straight tick hanging under its right part is not part of it; joined,
+                // the digit stood tall as a brace.
+                // The number goes on right after it on the line (8 of 11,88): a comma has digits after it.
+                fun commaUnder(c: Ink, d: Ink) = Tune.commaApart > 0f && max(c.width, c.height) < 0.45f * h && c.height < 0.45f * d.height &&
+                    d.height in 0.5f * h..1.4f * h && c.top > d.bottom - 0.2f * d.height && c.bottom > d.bottom + 0.1f * h && c.cx > d.cx && straight(c, 0.2f) &&
+                    strokes.any { e ->
+                        e !== c && e !== d && e.left > c.cx && e.left - c.right < 0.8f * h && e.height > 0.5f * d.height &&
+                            abs(e.bottom - d.bottom) < 0.35f * d.height
+                    }
+                if (joined && (commaUnder(a, b) || commaUnder(b, a))) continue
+                if (joined) parent[find(i)] = find(j)
             }
-            val xOverlap = min(a.right, b.right) - max(a.left, b.left)
-            val yGap = max(a.top, b.top) - min(a.bottom, b.bottom)
-            val narrow = max(min(a.width, b.width), 0.08f * h)
-            // A degree sign close to the top right of a digit is not part of it.
-            if ((rings[i] && degreeBeside(a, b, h)) || (rings[j] && degreeBeside(b, a, h))) continue
-            val dot = min(max(a.width, a.height), max(b.width, b.height)) < 0.2f * h
-            // Crossing strokes (+, x, t) touch at a point; a vertical line has no width to overlap.
-            val crossing = yGap <= 0f && (a.cx in b.left..b.right || b.cx in a.left..a.right)
-            // A dash joins what it touches (the top of a 5, the bar of T or π); over a gap it is
-            // a bar of its own (√, an overline).
-            val stackGap = if ((a.isDash && a.width > 0.5f * h) || (b.isDash && b.width > 0.5f * h)) 0.1f * h else Tune.joinGap * h
-            // Two whole symbols one above the other (an exponent written over the next letter, 8
-            // over a d) are taller together than any symbol: not the parts of one, like the
-            // loops of an 8 or a B.
-            val stacked = yGap >= -0.05f * h && !a.isDash && !b.isDash && min(a.height, b.height) >= 0.4f * h &&
-                max(a.bottom, b.bottom) - min(a.top, b.top) > 1.3f * h
-            val joined = ((xOverlap > Tune.joinOverlap * narrow || crossing) && yGap < stackGap && !stacked) ||
-                // the flag of 1, the bar of a crossed 7 or z: a short straight tick touching a stroke
-                tick(a, b, h) || tick(b, a, h) ||
-                // the top bar of a 5 drawn as its own stroke, just touching the body's top end
-                cap(a, b, h) || cap(b, a, h) ||
-                // the dot of i or j, the dots of ÷
-                (dot && yGap < Tune.dotGap * h && (b.cx in a.left - 0.1f * h..a.right + 0.1f * h || a.cx in b.left - 0.1f * h..b.right + 0.1f * h)) ||
-                // a big dot well over a short stem: an i written with a thick pen, dotted high
-                iDot(a, b, h) || iDot(b, a, h) ||
-                // an x written as two arcs back to back, ")(" touching in the middle
-                arcsOfX(a, b, h) || arcsOfX(b, a, h)
-            // A decimal comma touching the digit before it (11,88 with the comma under the 8):
-            // a short straight tick hanging under its right part is not part of it; joined,
-            // the digit stood tall as a brace.
-            // The number goes on right after it on the line (8 of 11,88): a comma has digits after it.
-            fun commaUnder(c: Ink, d: Ink) = Tune.commaApart > 0f && max(c.width, c.height) < 0.45f * h && c.height < 0.45f * d.height &&
-                d.height in 0.5f * h..1.4f * h && c.top > d.bottom - 0.2f * d.height && c.bottom > d.bottom + 0.1f * h && c.cx > d.cx && straight(c, 0.2f) &&
-                strokes.any { e ->
-                    e !== c && e !== d && e.left > c.cx && e.left - c.right < 0.8f * h && e.height > 0.5f * d.height &&
-                        abs(e.bottom - d.bottom) < 0.35f * d.height
-                }
-            if (joined && (commaUnder(a, b) || commaUnder(b, a))) continue
-            if (joined) parent[find(i)] = find(j)
         }
         return strokes.indices.groupBy(::find).values.map { idx -> G(Glyph(idx.map { strokes[it] })) }
     }

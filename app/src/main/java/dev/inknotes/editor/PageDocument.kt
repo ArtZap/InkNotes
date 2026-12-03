@@ -1,5 +1,6 @@
 package dev.inknotes.editor
 
+import dev.inknotes.data.InkKind
 import dev.inknotes.data.PageContent
 import dev.inknotes.data.PageFill
 import dev.inknotes.data.PageImage
@@ -22,6 +23,20 @@ class PageDocument(val pageId: String, initial: PageContent) {
     /** Bumped on every change; the editor compares it with the last saved value. */
     var revision = 0
         private set
+
+    private var spoilersFor: List<PageStroke>? = null
+    private var spoilersPresent = false
+
+    /** Whether the page has any hint-marker bands; cached per [strokes] list for O(1) frame draws. */
+    val hasSpoilers: Boolean
+        get() {
+            val s = strokes
+            if (spoilersFor !== s) {
+                spoilersPresent = s.any { it.kind == InkKind.SPOILER }
+                spoilersFor = s
+            }
+            return spoilersPresent
+        }
 
     val canUndo get() = undoStack.isNotEmpty()
     val canRedo get() = redoStack.isNotEmpty()

@@ -68,12 +68,43 @@ enum class InkKind {
  * the line along, as connectors in a diagram. Off unless the writer turns it on for the line.
  */
 class PageStroke(val kind: InkKind, val stroke: Stroke, val dash: DashStyle? = null, val layer: Int = Layers.active, val follows: Boolean = false) {
+    @Volatile
+    private var cachedBounds: Any? = UNSET
+
+    @Volatile
+    private var cachedGlow: Any? = UNSET
+
+    /** Bounding box of [stroke] in page units, computed once and safely published across threads. Read-only: do not mutate. */
+    fun strokeBounds(): RectF? {
+        val v = cachedBounds
+        if (v !== UNSET) return v as RectF?
+        val b = stroke.shape.computeBoundingBox()
+        val r = if (b != null) RectF(b.xMin, b.yMin, b.xMax, b.yMax) else null
+        cachedBounds = r
+        return r
+    }
+
+    /** Bounding box including neon glow (same as [strokeBounds] for non-neon strokes). Read-only: do not mutate. */
+    fun glowBounds(expand: (PageStroke, RectF) -> RectF): RectF? {
+        if (kind != InkKind.NEON) return strokeBounds()
+        val v = cachedGlow
+        if (v !== UNSET) return v as RectF?
+        val b = strokeBounds()
+        val r = if (b != null) expand(this, b) else null
+        cachedGlow = r
+        return r
+    }
+
     /** The same line with another stroke (moved, recoloured, cut…), its dash pattern, layer and binding kept. */
     fun with(stroke: Stroke, kind: InkKind = this.kind) = PageStroke(kind, stroke, if (kind == InkKind.DASHED) dash else null, layer, follows)
 
     fun onLayer(layer: Int) = PageStroke(kind, stroke, dash, layer, follows)
 
     fun following(on: Boolean) = if (on == follows) this else PageStroke(kind, stroke, dash, layer, on)
+
+    private companion object {
+        val UNSET = Any()
+    }
 }
 
 /**
@@ -389,8 +420,18 @@ object InkBrushes {
         return Brush.createWithColorIntArgb(family = family, colorIntArgb = color, size = size, epsilon = 0.05f)
     }
 
-    fun create(kind: InkKind, color: Int, size: Float): Brush =
-        Brush.createWithColorIntArgb(
+    private data class BrushKey(val kind: InkKind, val color: Int, val sizeBits: Int)
+
+    private val brushCache = object : LinkedHashMap<BrushKey, Brush>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<BrushKey, Brush>?) = size > 128
+    }
+
+    fun create(kind: InkKind, color: Int, size: Float): Brush {
+        val key = BrushKey(kind, color, size.toBits())
+        synchronized(brushCache) {
+            brushCache[key]?.let { return it }
+        }
+        val brush = Brush.createWithColorIntArgb(
             family = when (kind) {
                 InkKind.PEN -> pen
                 InkKind.NEON -> tube
@@ -405,6 +446,11 @@ object InkBrushes {
             size = size,
             epsilon = 0.05f,
         )
+        synchronized(brushCache) {
+            brushCache[key] = brush
+        }
+        return brush
+    }
 }
 
 /**
@@ -505,21 +551,39 @@ object PageCodec {
      */
     fun write(out: OutputStream, content: PageContent, limits: Limits = Limits.STRICT) {
         tooComplex(content, limits)?.let { throw PageTooComplexException(it) }
-        val data = DataOutputStream(BufferedOutputStream(out))
+        val data = DataOutputStream(BufferedOutputStream(out, 32 * 1024))
+        var hasFollows = false
+        var hasDash = false
+        var hasLineOrSpoiler = false
+        var hasPencilOrDashed = false
+        var hasNeon = false
+        var hasStrokeLayer = false
+        for (s in content.strokes) {
+            if (s.follows) hasFollows = true
+            if (s.dash != null) hasDash = true
+            if (s.layer != 0) hasStrokeLayer = true
+            when (s.kind) {
+                InkKind.LINE, InkKind.SPOILER -> hasLineOrSpoiler = true
+                InkKind.PENCIL, InkKind.DASHED -> hasPencilOrDashed = true
+                InkKind.NEON -> hasNeon = true
+                else -> Unit
+            }
+        }
+        val hasText = content.images.any { it.isText }
+        val hasAnyLayer = hasStrokeLayer || content.fills.any { it.layer != 0 } || content.images.any { it.layer != 0 }
+        val version = when {
+            hasFollows -> 13
+            hasText || hasAnyLayer -> 12
+            hasDash -> 11
+            hasLineOrSpoiler || content.fills.any { it.pattern == FillPattern.INK } -> 10
+            hasPencilOrDashed -> 9
+            hasNeon -> 8
+            else -> 7
+        }
         data.writeInt(MAGIC)
-        data.writeInt(
-            when {
-                content.strokes.any { it.follows } -> 13
-                content.images.any { it.isText } || anyLayer(content) -> 12
-                content.strokes.any { it.dash != null } -> 11
-                content.strokes.any { it.kind == InkKind.LINE || it.kind == InkKind.SPOILER } || content.fills.any { it.pattern == FillPattern.INK } -> 10
-                content.strokes.any { it.kind == InkKind.PENCIL || it.kind == InkKind.DASHED } -> 9
-                content.strokes.any { it.kind == InkKind.NEON } -> 8
-                else -> 7
-            },
-        )
+        data.writeInt(version)
         data.writeInt(content.strokes.size)
-        val buffer = ByteArrayOutputStream()
+        val buffer = ByteArrayOutputStream(1024)
         for (s in content.strokes) {
             data.writeByte(s.kind.ordinal)
             data.writeInt(s.stroke.brush.colorIntArgb)
@@ -557,13 +621,8 @@ object PageCodec {
             writeRect(data, img)
         }
         // v11: dash patterns, by index of the line (only lines that have one).
-        val dashed = content.strokes.withIndex().filter { it.value.dash != null }
-        val texts = content.images.filter { it.isText }
-        val version = when {
-            content.strokes.any { it.follows } -> 13
-            texts.isNotEmpty() || anyLayer(content) -> 12
-            else -> 0
-        }
+        val dashed = if (hasDash) content.strokes.withIndex().filter { it.value.dash != null } else emptyList()
+        val texts = if (hasText) content.images.filter { it.isText } else emptyList()
         if (dashed.isNotEmpty() || version >= 12) {
             data.writeInt(dashed.size)
             for ((i, s) in dashed) {
@@ -585,7 +644,7 @@ object PageCodec {
                 writeRect(data, img)
             }
             // Layers other than the main one: kind (0 line, 1 fill, 2 picture or text), index, layer.
-            val all = (content.strokes.withIndex().map { Triple(0, it.index, it.value.layer) } +
+            val all = if (!hasAnyLayer) emptyList() else (content.strokes.withIndex().map { Triple(0, it.index, it.value.layer) } +
                 fills.withIndex().map { Triple(1, it.index, it.value.layer) } +
                 (pictures + texts).withIndex().map { Triple(2, it.index, it.value.layer) }).filter { it.third != 0 }
             data.writeInt(all.size)
@@ -612,8 +671,6 @@ object PageCodec {
         data.writeFloat(if (img.rotation.isFinite()) img.rotation else 0f)
     }
 
-    private fun anyLayer(c: PageContent) = c.strokes.any { it.layer != 0 } || c.fills.any { it.layer != 0 } || c.images.any { it.layer != 0 }
-
     fun read(file: File, limits: Limits = Limits.STRICT): PageContent = decode(file.readBytes(), limits)
 
     /** A page from its file's bytes; any error here means the bytes are not a page. */
@@ -625,13 +682,16 @@ object PageCodec {
             // What the whole page may hold, however it is split up: every cut is a path operation on each redraw.
             val floatsLeft = longArrayOf(limits.pageFloats)
             var cutsLeft = limits.cuts
+            var strokeBuf = ByteArray(4096)
             val strokes = MutableList(data.readCount(limits.elements)) {
                 val kind = InkKind.entries.getOrNull(data.readUnsignedByte()) ?: throw IOException("bad ink kind")
                 val color = data.readInt()
                 val size = data.readFloat()
                 if (!size.isFinite() || size <= 0f || size > MAX_BRUSH) throw IOException("bad brush size")
-                val bytes = ByteArray(data.readCount(limits.strokeBytes)).also(data::readFully)
-                val inputs = StrokeInputBatch.decode(ByteArrayInputStream(bytes))
+                val len = data.readCount(limits.strokeBytes)
+                val buf = if (len <= strokeBuf.size) strokeBuf else ByteArray(len).also { if (len <= 65536) strokeBuf = it }
+                data.readFully(buf, 0, len)
+                val inputs = StrokeInputBatch.decode(ByteArrayInputStream(buf, 0, len))
                 PageStroke(kind, Stroke(InkBrushes.create(kind, color, size), inputs), layer = 0)
             }
             val fills = if (version < 2) {

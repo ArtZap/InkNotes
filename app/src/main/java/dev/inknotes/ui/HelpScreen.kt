@@ -45,6 +45,13 @@ private class Topic(val title: String, val entries: List<Pair<String, String>>)
 
 private val TOPICS = listOf(
     Topic(
+        tr("Новое в 0.100", "What's new in 0.100"),
+        listOf(
+            tr("Быстрее рисование и открытие", "Faster drawing and opening") to tr("Страницы рендерятся сразу по полосам (вдвое меньше пиковой памяти), разметка бумаги рисуется только в видимой области, границы штрихов и кисти кешируются, а ластик, лассо и перерисовка при письме работают без лишних выделений памяти.", "Pages render straight into strips (half the peak memory), paper ruling draws only in the visible area, stroke bounds and brushes are cached, and the eraser, lasso and redraws while writing avoid extra allocations."),
+            tr("Первый штрих сразу виден", "First stroke shows right away") to tr("Поверхность рисования готовится сразу при открытии тетради, поэтому первый штрих на Android 10 больше не ждёт второго касания.", "The drawing surface is prepared as soon as the notebook opens, so the first stroke on Android 10 no longer waits for a second touch."),
+        ),
+    ),
+    Topic(
         tr("Новое в 0.99", "What's new in 0.99"),
         listOf(
             tr("Проверка выкладки", "Checking the working") to tr("Если в цепочке «… = … = …» или в равенстве чисел (2·3 = 7) стороны не равны, «=» перечёркивается красным. Нажмите на черту — увидите оба значения и сможете поправить прочтение. Округление и отброшенные знаки (0,33 для 1/3) ошибкой не считаются, а если почерк можно прочитать по-разному, черты не будет. Стирается ластиком.", "If the sides of a chain “… = … = …” or of an equality of numbers (2·3 = 7) are not equal, the “=” is crossed out in red. Tap the stroke to see both values and fix the reading. Rounding and cut digits (0.33 for 1/3) are not errors, and if the handwriting can be read more than one way there is no stroke. Erase it with the eraser."),

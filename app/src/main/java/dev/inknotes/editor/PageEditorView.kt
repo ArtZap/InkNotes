@@ -581,6 +581,8 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
         addView(pageLayer, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(inProgressView, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         inProgressView.addFinishedStrokesListener(this)
+        // Initialize the front-buffered SurfaceView before the first touch (API 29 drops the first stroke otherwise).
+        inProgressView.eagerInit()
         setOnGenericMotionListener { _, e -> onHover(e) }
         post(::warmUpInk)
     }
@@ -3444,10 +3446,11 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
 
     // ------------------------------------------------------------- viewport
 
+    private val matrixVals = FloatArray(9)
+
     private fun currentScale(): Float {
-        val v = FloatArray(9)
-        worldToView.getValues(v)
-        return v[Matrix.MSCALE_X]
+        worldToView.getValues(matrixVals)
+        return matrixVals[Matrix.MSCALE_X]
     }
 
     // --- fling: the pages run on after the fingers let go
@@ -3913,13 +3916,23 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
             canvas.restore()
         }
 
+        private var lastDashScale = Float.NaN
+        private val drawPt = FloatArray(2)
+
         override fun onDraw(canvas: Canvas) {
             val src = source ?: return
             val scale = currentScale()
-            dashPaint.strokeWidth = 1.5f * density / scale
-            dashPaint.pathEffect = DashPathEffect(floatArrayOf(6f * density / scale, 4f * density / scale), 0f)
-            val viewTop = floatArrayOf(0f, 0f).also(viewToWorld::mapPoints)[1]
-            val viewBottom = floatArrayOf(0f, height.toFloat()).also(viewToWorld::mapPoints)[1]
+            if (scale != lastDashScale) {
+                lastDashScale = scale
+                dashPaint.strokeWidth = 1.5f * density / scale
+                dashPaint.pathEffect = DashPathEffect(floatArrayOf(6f * density / scale, 4f * density / scale), 0f)
+            }
+            drawPt[0] = 0f; drawPt[1] = 0f
+            viewToWorld.mapPoints(drawPt)
+            val viewTop = drawPt[1]
+            drawPt[0] = 0f; drawPt[1] = height.toFloat()
+            viewToWorld.mapPoints(drawPt)
+            val viewBottom = drawPt[1]
 
             for (i in tops.indices) {
                 if (tops[i] > viewBottom || tops[i] + heights[i] < viewTop) continue
@@ -3946,7 +3959,8 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
                 }
                 val hidden = hiddenOf(doc)
                 val out: Set<Any> = if (hidden.isEmpty()) sel else Collections.newSetFromMap<Any>(IdentityHashMap()).apply { addAll(sel); addAll(hidden) }
-                val look = PageCache.Look(widths[i], heights[i], pageRenderer.paper, pageRenderer.dark, pageRenderer.photo, pdf, doc.images.map { src.image(it.file) }, pdfDark && pdf != null)
+                val pictures = if (doc.images.isEmpty()) emptyList() else doc.images.map { src.image(it.file) }
+                val look = PageCache.Look(widths[i], heights[i], pageRenderer.paper, pageRenderer.dark, pageRenderer.photo, pdf, pictures, pdfDark && pdf != null)
                 // The cached picture holds the paper too: the background is drawn only without it.
                 when (cache.draw(canvas, doc, look, scale, out, visibleRect(i), if (pdf != null) src.pdfRegion(i) else null) { src.image(it) }) {
                     PageCache.Result.DRAWN -> {
@@ -4537,6 +4551,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
 
         /** Hint-marker bands above everything else: hidden, or tinted where a tap opened them. */
         private fun drawSpoilers(canvas: Canvas, doc: PageDocument, toScreen: Matrix, visible: RectF?, exclude: Set<Any>, only: Set<Any>? = null) {
+            if (!doc.hasSpoilers) return
             for (s in doc.strokes) {
                 if (s.kind != InkKind.SPOILER || s in exclude || (only != null && s !in only)) continue
                 if (visible != null && PageCache.strokeBounds(s)?.let { RectF.intersects(it, visible) } == false) continue
