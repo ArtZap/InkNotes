@@ -45,6 +45,12 @@ private class Topic(val title: String, val entries: List<Pair<String, String>>)
 
 private val TOPICS = listOf(
     Topic(
+        tr("Новое в 0.97", "What's new in 0.97"),
+        listOf(
+            tr("Новая страница потягиванием", "New page by pulling") to tr("В конце последней страницы протяните пальцем вверх дальше упора и держите: внизу появится кружок с плюсом, он заполнится — и добавится новая страница. Отпустите раньше — ничего не произойдёт.", "At the end of the last page, pull up with a finger past the stop and hold: a ring with a plus appears at the bottom and fills, and a new page is added. Let go sooner and nothing happens."),
+        ),
+    ),
+    Topic(
         tr("Новое в 0.96", "What's new in 0.96"),
         listOf(
             tr("Кружки в штампах", "Circles in stamps") to tr("Кружки и точки из штампов (шарнир, маятник, узел, часы и другие) двигаются и меняют размер целиком, как круг из фигуры: без точек-ручек по краю и без прилипания копии.", "Circles and dots from stamps (hinge, pendulum, junction, clock and others) move and resize as a whole, like a circle made from a shape: no handle points along the edge, and a copy does not stick."),
