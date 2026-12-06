@@ -45,6 +45,13 @@ private class Topic(val title: String, val entries: List<Pair<String, String>>)
 
 private val TOPICS = listOf(
     Topic(
+        tr("Новое в 0.103", "What's new in 0.103"),
+        listOf(
+            tr("Выделение сохраняется при отмене", "Selection kept on undo") to tr("Кнопка «Отменить» и «Повторить» теперь возвращает выделение объектам (например, после неудачного масштабирования или перемещения копии не нужно выделять и дублировать её заново).", "Undo and Redo now restore the selection to the affected objects (for example, undoing a resize or move of a duplicated copy keeps it selected so you can adjust it right away)."),
+            tr("Редактор в цветах выбранной темы", "Editor matches the chosen theme") to tr("Анимация добавления страницы при пролистывании до упора, рамка выделения и её ручки, фон стола вокруг листов, окно увеличения, ответы и графики, транспортир, циркуль, выделение PDF и редактор фото теперь подстраиваются под цвета выбранного стиля (розовый в «Тетрадках», золотой в «Премиум» и «Загадочном» и т. д.).", "The pull-to-add page indicator, selection frame and handles, desk behind pages, zoom window, answers and graphs, protractor, compass, PDF selection and photo editor now match the active style's accent and surface colours (pink in Copybooks, gold in Premium and Mystic, etc.)."),
+        ),
+    ),
+    Topic(
         tr("Новое в 0.102", "What's new in 0.102"),
         listOf(
             tr("Быстрее пролистывание больших тетрадей", "Faster scrolling in large notebooks") to tr("Уехавшие за экран страницы пропускаются при загрузке и рендере, декодирование страниц вынесено с общего дискового потока, а облачная синхронизация работает с фоновым приоритетом.", "Off-screen pages are skipped during loading and rendering, page decoding no longer blocks the shared disk thread, and cloud sync runs at background priority."),

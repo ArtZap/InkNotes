@@ -448,7 +448,12 @@ class EditorController(
 
     // One history for the whole notebook: which page to undo/redo next.
     private class HiddenAnswer(val pageId: String, val hideKey: String, val answer: PageAnswer)
-    private class HistoryStep(val pages: List<String>, val hidden: List<HiddenAnswer> = emptyList()) {
+    private class HistoryStep(
+        val pages: List<String>,
+        val hidden: List<HiddenAnswer> = emptyList(),
+        val beforeSelection: PageEditorView.SelectionSnapshot? = null,
+        var afterSelection: PageEditorView.SelectionSnapshot? = null,
+    ) {
         val isEmpty get() = pages.isEmpty() && hidden.isEmpty()
     }
 
@@ -458,6 +463,9 @@ class EditorController(
 
     /** Pages edited inside [editsTogether], recorded as one step at its end. */
     private var group: MutableList<String>? = null
+    private var groupBeforeSelection: PageEditorView.SelectionSnapshot? = null
+    /** The step just recorded, waiting for [onDocumentChanged] (after reselect/clearSelection) to capture its post-edit selection. */
+    private var pendingSelectionStep: HistoryStep? = null
 
     private val photoCache = HashMap<String, Bitmap?>()
     private val pdfPages = PdfPages(repo)
@@ -2486,7 +2494,7 @@ class EditorController(
             if (doc.pageId !in it) it += doc.pageId
             return
         }
-        record(HistoryStep(listOf(doc.pageId)))
+        record(HistoryStep(listOf(doc.pageId), beforeSelection = view?.selectionBeforeEdit()))
     }
 
     private fun record(step: HistoryStep) {
@@ -2494,6 +2502,7 @@ class EditorController(
         if (undoPages.size > MAX_HISTORY) undoPages.removeFirst()
         redoPages.clear()
         for ((id, other) in docs) if (id !in step.pages) other.clearRedo()
+        if (step.pages.isNotEmpty()) pendingSelectionStep = step
         updateUndo()
     }
 
@@ -2502,11 +2511,14 @@ class EditorController(
         if (group != null) return block()
         val pages = ArrayList<String>()
         group = pages
+        groupBeforeSelection = view?.selectionBeforeEdit()
         try {
             block()
         } finally {
+            val beforeSel = groupBeforeSelection
             group = null
-            if (pages.isNotEmpty()) record(HistoryStep(pages))
+            groupBeforeSelection = null
+            if (pages.isNotEmpty()) record(HistoryStep(pages, beforeSelection = beforeSel))
         }
     }
 
@@ -2520,6 +2532,7 @@ class EditorController(
     }
 
     private fun undoStep() {
+        pendingSelectionStep = null
         while (undoPages.isNotEmpty()) {
             val step = undoPages.removeLast()
             val done = step.pages.asReversed().filter { docs[it]?.undo() == true }
@@ -2531,10 +2544,10 @@ class EditorController(
                 if (list.none { it === h.answer || (h.answer.key != null && it.key == h.answer.key) }) mathAnswers[h.pageId] = list + h.answer
                 mathRevision.remove(h.pageId)
             }
-            redoPages.addLast(HistoryStep(done.asReversed(), restored))
+            redoPages.addLast(HistoryStep(done.asReversed(), restored, step.beforeSelection, step.afterSelection))
             val focusPage = done.lastOrNull() ?: restored.last().pageId
             if (done.isNotEmpty()) {
-                contentReplaced(focusPage)
+                contentReplaced(focusPage, step.beforeSelection)
             } else {
                 view?.refresh()
                 val index = notebook.pageIds.indexOf(focusPage)
@@ -2548,6 +2561,7 @@ class EditorController(
     }
 
     private fun redoStep() {
+        pendingSelectionStep = null
         while (redoPages.isNotEmpty()) {
             val step = redoPages.removeLast()
             val done = step.pages.filter { docs[it]?.redo() == true }
@@ -2558,10 +2572,10 @@ class EditorController(
                 mathAnswers[h.pageId] = mathAnswers[h.pageId].orEmpty().filter { it !== h.answer && (h.answer.key == null || it.key != h.answer.key) }
                 mathRevision.remove(h.pageId)
             }
-            undoPages.addLast(HistoryStep(done, hidden))
+            undoPages.addLast(HistoryStep(done, hidden, step.beforeSelection, step.afterSelection))
             val focusPage = done.lastOrNull() ?: hidden.last().pageId
             if (done.isNotEmpty()) {
-                contentReplaced(focusPage)
+                contentReplaced(focusPage, step.afterSelection)
             } else {
                 view?.refresh()
                 val index = notebook.pageIds.indexOf(focusPage)
@@ -2574,9 +2588,10 @@ class EditorController(
         updateUndo()
     }
 
-    /** Shows the page an undo/redo touched if it is off screen. */
-    private fun contentReplaced(pageId: String) {
-        view?.onContentReplaced()
+    /** Shows the page an undo/redo touched if it is off screen, and restores selection if the step had one. */
+    private fun contentReplaced(pageId: String, selection: PageEditorView.SelectionSnapshot? = null) {
+        val selPage = selection?.let { notebook.pageIds.indexOf(it.pageId) } ?: -1
+        view?.onContentReplaced(selection, selPage)
         val index = notebook.pageIds.indexOf(pageId)
         if (index >= 0 && index != pageIndex) view?.scrollToPage(index)
         onDocumentChanged()
@@ -3210,6 +3225,10 @@ class EditorController(
     }
 
     override fun onDocumentChanged() {
+        pendingSelectionStep?.let {
+            it.afterSelection = view?.selectionSnapshot()
+            pendingSelectionStep = null
+        }
         updateUndo()
         handler.removeCallbacks(saveRunnable)
         handler.postDelayed(saveRunnable, SAVE_DELAY_MS)

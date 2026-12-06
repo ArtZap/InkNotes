@@ -73,6 +73,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -377,8 +378,22 @@ fun EditorScreen(
                 }
             }
             Box(Modifier.weight(1f).fillMaxHeight()) {
+                val uiStyle = LocalUiStyle.current
+                val scheme = MaterialTheme.colorScheme
+                val lightAccentArgb = colorsFor(uiStyle, dark = false).primary.toArgb()
+                val darkAccentArgb = colorsFor(uiStyle, dark = true).primary.toArgb()
+                val surfaceArgb = scheme.surfaceContainerHigh.toArgb()
+                val onSurfaceArgb = scheme.onSurface.toArgb()
+                val deskArgb = deskColor(uiStyle, controller.dark).toArgb()
                 AndroidView(
-                    factory = { ctx -> PageEditorView(ctx).also { shownView[0] = it; controller.attach(it) } },
+                    factory = { ctx ->
+                        PageEditorView(ctx).also {
+                            shownView[0] = it
+                            it.setThemeColors(lightAccentArgb, darkAccentArgb, surfaceArgb, onSurfaceArgb, deskArgb)
+                            controller.attach(it)
+                        }
+                    },
+                    update = { it.setThemeColors(lightAccentArgb, darkAccentArgb, surfaceArgb, onSurfaceArgb, deskArgb) },
                     // Its own layer: a redrawn page (every frame of a scroll) then re-records only
                     // the canvas, not the toolbars and panels around it.
                     modifier = Modifier.fillMaxSize().graphicsLayer(),

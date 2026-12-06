@@ -118,9 +118,9 @@ class Ruler {
     private val labels = Paint(Paint.ANTI_ALIAS_FLAG).apply { textAlign = Paint.Align.CENTER }
 
     /** Draws the ruler on [canvas] in world units; [pixel] is one screen pixel in world units. */
-    fun draw(canvas: Canvas, dark: Boolean, pixel: Float, showAngle: Boolean, pointer: FloatArray? = null) {
+    fun draw(canvas: Canvas, dark: Boolean, pixel: Float, showAngle: Boolean, pointer: FloatArray? = null, accent: Int = 0xFF2979FF.toInt()) {
         if (!shown) return
-        if (protractor) return drawProtractor(canvas, dark, pixel, showAngle, pointer)
+        if (protractor) return drawProtractor(canvas, dark, pixel, showAngle, pointer, accent)
         canvas.save()
         canvas.translate(cx, cy)
         canvas.rotate(angle)
@@ -161,7 +161,7 @@ class Ruler {
 
     private val arcPath = android.graphics.Path()
 
-    private fun drawProtractor(canvas: Canvas, dark: Boolean, pixel: Float, showAngle: Boolean, pointer: FloatArray?) {
+    private fun drawProtractor(canvas: Canvas, dark: Boolean, pixel: Float, showAngle: Boolean, pointer: FloatArray?, accent: Int) {
         val mm = 1f / Notebook.MM_PER_UNIT
         val ink = if (dark) 0xDDE0E6EE.toInt() else 0xDD2A3442.toInt()
         canvas.save()
@@ -219,10 +219,10 @@ class Ruler {
             if (l[1] <= 0f && kotlin.math.hypot(l[0], l[1]) <= RADIUS * 1.6f) {
                 val a = arcAngle(pointer[0], pointer[1])
                 val end = arcPoint(a, 0f)
-                ticks.color = 0xFF2979FF.toInt()
+                ticks.color = accent
                 ticks.strokeWidth = 1.5f * pixel
                 canvas.drawLine(cx, cy, end[0], end[1], ticks)
-                labels.color = 0xFF2979FF.toInt()
+                labels.color = accent
                 labels.textSize = 5f * mm
                 val at = arcPoint(a, 6f * mm)
                 canvas.drawText("${Math.round(a)}°", at[0], at[1] + labels.textSize * 0.35f, labels)

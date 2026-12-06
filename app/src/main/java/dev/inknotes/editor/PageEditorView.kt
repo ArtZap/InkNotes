@@ -256,6 +256,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
         get() = pageRenderer.paper
         set(value) {
             pageRenderer.paper = value
+            applyThemePaints()
             pageLayer.invalidate()
         }
 
@@ -281,9 +282,47 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
             if (field == value) return
             field = value
             pageRenderer.dark = value
-            setBackgroundColor(PaperStyle.of(value).desk)
+            themeAccent = if (value) darkAccent else lightAccent
+            setBackgroundColor(themeDesk ?: PaperStyle.of(value).desk)
+            applyThemePaints()
             pageLayer.invalidate()
         }
+
+    internal var themeAccent = SELECTION_COLOR
+        private set
+    internal var themeSurface = Color.WHITE
+        private set
+    internal var themeOnSurface = 0xFF444444.toInt()
+        private set
+    private var themeDesk: Int? = null
+    private var lightAccent = SELECTION_COLOR
+    private var darkAccent = DARK_ACCENT_COLOR
+
+    private val paperDark get() = pageRenderer.paper.color?.let(PaperStyle::isDark) ?: dark
+
+    /** Accent with contrast against the current paper (e.g. dark ink in Minimal on light paper). */
+    internal val paperAccent get() = if (paperDark) darkAccent else lightAccent
+
+    /** Updates editor chrome and overlays (pull-to-add, selection, zoom pad, answers, desk) to match the active theme. */
+    fun setThemeColors(lightAccent: Int, darkAccent: Int, surface: Int, onSurface: Int, desk: Int) {
+        if (this.lightAccent == lightAccent && this.darkAccent == darkAccent && themeSurface == surface && themeOnSurface == onSurface && themeDesk == desk) return
+        this.lightAccent = lightAccent
+        this.darkAccent = darkAccent
+        themeAccent = if (dark) darkAccent else lightAccent
+        themeSurface = surface
+        themeOnSurface = onSurface
+        themeDesk = desk
+        setBackgroundColor(desk)
+        applyThemePaints()
+        zoomPad?.invalidate()
+        pageLayer.invalidate()
+    }
+
+    private fun applyThemePaints() {
+        val accent = paperAccent
+        linkPaint.color = (accent and 0x00FFFFFF) or 0xAA000000.toInt()
+        pageLayer.applyThemeColors()
+    }
 
     var tool = Tool.PEN
         set(value) {
@@ -589,8 +628,38 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
 
     fun refresh() = pageLayer.invalidate()
 
-    /** Called after undo/redo replaced page contents. */
-    fun onContentReplaced() {
+    /** Selection saved with an undo/redo step: page id, exact element references, and whether it was a fresh copy. */
+    class SelectionSnapshot(val pageId: String, val items: List<Any>, val freshCopy: Boolean)
+
+    /** Snapshot of the current selection, or null when nothing is selected. */
+    fun selectionSnapshot(): SelectionSnapshot? {
+        if (selected.isEmpty()) return null
+        val doc = doc(selectionPage) ?: return null
+        return SelectionSnapshot(doc.pageId, selected.toList(), freshCopy)
+    }
+
+    /** Selection as it stood before an edit (for multi-step sessions like the line-width slider). */
+    fun selectionBeforeEdit(): SelectionSnapshot? = lineWidthBeforeSelection ?: selectionSnapshot()
+
+    /** Called after undo/redo replaced page contents; restores [selection] on [selectionPageIndex] when present. */
+    fun onContentReplaced(selection: SelectionSnapshot? = null, selectionPageIndex: Int = -1) {
+        if (selection != null && selectionPageIndex in tops.indices && source?.pageLocked(selectionPageIndex) != true) {
+            val doc = doc(selectionPageIndex)
+            if (doc != null && doc.pageId == selection.pageId) {
+                val alive = Collections.newSetFromMap(IdentityHashMap<Any, Boolean>())
+                for (s in doc.strokes) if (editable(s)) alive += s
+                for (f in doc.fills) if (editable(f)) alive += f
+                for (img in doc.images) if (editable(img)) alive += img
+                val present = selection.items.filter { it in alive }
+                if (present.isNotEmpty()) {
+                    selectionPage = selectionPageIndex
+                    freshCopy = selection.freshCopy
+                    lineWidthBeforeSelection = null
+                    reselect(present)
+                    return
+                }
+            }
+        }
         clearSelection()
         pageLayer.invalidate()
     }
@@ -805,9 +874,11 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
      * connectors. Until something is selected anew.
      */
     private var freshCopy = false
+    private var lineWidthBeforeSelection: SelectionSnapshot? = null
 
     fun clearSelection() {
         freshCopy = false
+        lineWidthBeforeSelection = null
         if (selected.isEmpty()) return
         selected.clear()
         pageLayer.invalidate()
@@ -974,6 +1045,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
             newSelection += resized
             resized
         }
+        if (lineWidthBeforeSelection == null) lineWidthBeforeSelection = selectionSnapshot()
         doc.beginSession()
         doc.set(strokes = strokes)
         doc.fills.filterTo(newSelection) { it in selected }
@@ -984,6 +1056,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
     fun endSelectionLineWidth() {
         val doc = doc(selectionPage) ?: return
         doc.commitSession()
+        lineWidthBeforeSelection = null
         changed()
     }
 
@@ -3816,6 +3889,17 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
     }
 
     private inner class PageLayer(context: Context) : View(context) {
+        fun applyThemeColors() {
+            val accent = paperAccent
+            dashPaint.color = accent
+            selectionTint.color = (accent and 0x00FFFFFF) or 0x14000000
+            anglePaint.color = accent
+            zoomFramePaint.color = accent
+            compassText.color = accent
+            pdfPickPaint.color = (accent and 0x00FFFFFF) or 0x55000000
+            pullArc.color = themeAccent
+        }
+
         private val dashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
             color = SELECTION_COLOR
@@ -4062,19 +4146,21 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
             val cx = width / 2f
             val cy = height - (PULL_RING_DP + 24f) * density
             val alpha = (255 * grow).toInt()
-            val dark = this@PageEditorView.dark
-            pullBack.color = if (dark) 0xFF2B2B2E.toInt() else Color.WHITE
+            val accent = themeAccent
+            val onSurface = themeOnSurface
+            pullBack.color = themeSurface
             pullBack.alpha = (230 * grow).toInt()
             canvas.drawCircle(cx, cy, r + 4f * density, pullBack)
             pullTrack.strokeWidth = 3f * density
-            pullTrack.color = if (dark) 0x55FFFFFF else 0x33000000
+            pullTrack.color = (onSurface and 0x00FFFFFF) or 0x33000000
             pullTrack.alpha = (pullTrack.alpha * grow).toInt()
             canvas.drawCircle(cx, cy, r, pullTrack)
             pullArc.strokeWidth = 3f * density
+            pullArc.color = accent
             pullArc.alpha = alpha
             if (pullFill > 0f) canvas.drawArc(cx - r, cy - r, cx + r, cy + r, -90f, 360f * pullFill, false, pullArc)
             pullPlus.strokeWidth = 2.5f * density
-            pullPlus.color = if (pullFill >= 1f) SELECTION_COLOR else if (dark) Color.WHITE else 0xFF444444.toInt()
+            pullPlus.color = if (pullFill >= 1f) accent else onSurface
             pullPlus.alpha = alpha
             val h = r * 0.45f
             canvas.drawLine(cx - h, cy, cx + h, cy, pullPlus)
@@ -4098,8 +4184,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
                     // Unsure (the formula reads two ways): grey, with a "?" after it.
                     (a.unsure || a.repeated) && dark -> 0xFF9AA0A6.toInt()
                     a.unsure || a.repeated -> 0xFF80868B.toInt()
-                    dark -> 0xFF82AAFF.toInt()
-                    else -> ANSWER_COLOR
+                    else -> paperAccent
                 }
                 answerPaint.color = color
                 answerPaint.textSize = a.size * if (a.error) 0.75f else 1.1f
@@ -4151,11 +4236,12 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
                     }
                     is Answer.Surface -> {
                         val box = RectF(a.x, a.y, a.x + a.size * Plot.WIDTH, a.y + a.size * Plot.HEIGHT)
-                        graphFill.color = if (dark) 0x1882AAFF else 0x0D1A56DB
+                        graphFill.color = (paperAccent and 0x00FFFFFF) or (if (paperDark) 0x18000000 else 0x0D000000)
                         canvas.drawRoundRect(box, a.size * 0.25f, a.size * 0.25f, graphFill)
                         // Drawn once into a picture: hundreds of patches every frame would slow scrolling.
-                        if (dark != surfaceDark) {
+                        if (dark != surfaceDark || color != surfaceColor) {
                             surfaceDark = dark
+                            surfaceColor = color
                             surfaceBitmaps.clear()
                         }
                         val bmp = surfaceBitmaps.getOrPut(a) { SurfaceArt.bitmap(ans, SURFACE_PX, color, dark) }
@@ -4272,18 +4358,18 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
                 if (!k.set && !active) continue
                 val value = if (active) turning!!.second else k.value
                 val label = runCatching { Printer.number(value) }.getOrDefault("?")
-                val blue = if (dark) 0xFF82AAFF.toInt() else ANSWER_COLOR
+                val accent = paperAccent
                 answerPaint.textSize = k.h * 0.85f
                 answerPaint.textAlign = Paint.Align.CENTER
-                answerPaint.color = blue
+                answerPaint.color = accent
                 val pad = k.h * 0.15f
                 val w = max(k.right - k.left, answerPaint.measureText(label)) + 2 * pad
                 val cx = (k.left + k.right) / 2
                 val cy = (k.top + k.bottom) / 2
                 val r = RectF(cx - w / 2, min(k.top, cy - k.h / 2) - pad, cx + w / 2, max(k.bottom, cy + k.h / 2) + pad)
-                knobFill.color = if (dark) 0xF0202124.toInt() else 0xF8FFFFFF.toInt()
+                knobFill.color = (themeSurface and 0x00FFFFFF) or 0xF4000000.toInt()
                 canvas.drawRoundRect(r, k.h * 0.25f, k.h * 0.25f, knobFill)
-                knobEdge.color = blue
+                knobEdge.color = accent
                 knobEdge.strokeWidth = max(1f, k.h * if (active) 0.08f else 0.04f)
                 canvas.drawRoundRect(r, k.h * 0.25f, k.h * 0.25f, knobEdge)
                 canvas.drawText(label, r.centerX(), r.centerY() + answerPaint.textSize * 0.36f, answerPaint)
@@ -4387,6 +4473,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
         private val graphShapes = java.util.WeakHashMap<PageAnswer, GraphShape>()
         private val surfaceBitmaps = java.util.WeakHashMap<PageAnswer, Bitmap>()
         private var surfaceDark = false
+        private var surfaceColor = 0
         private val surfacePaint = Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
 
         /** Where each answer was last drawn (page units), to find the one a finger taps. */
@@ -4417,7 +4504,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
         private fun drawGraph(canvas: Canvas, a: PageAnswer, g: Answer.Graph, color: Int) {
             val shape = graphShapes.getOrPut(a) { GraphShape(a, g) }
             val box = shape.box
-            graphFill.color = if (dark) 0x1882AAFF else 0x0D1A56DB
+            graphFill.color = (paperAccent and 0x00FFFFFF) or (if (paperDark) 0x18000000 else 0x0D000000)
             val corner = a.size * 0.25f
             canvas.drawRoundRect(box, corner, corner, graphFill)
             canvas.save()
@@ -4470,7 +4557,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
             if (!spaceY0.isNaN() && spacePage == i) {
                 val w = source?.pageWidth(i) ?: PAGE_W
                 val y1 = spaceY0 + spaceDy
-                spacePaint.color = if (spaceDy >= 0f) 0x302979FF else 0x30E53935
+                spacePaint.color = if (spaceDy >= 0f) (paperAccent and 0x00FFFFFF) or 0x30000000 else 0x30E53935
                 canvas.drawRect(0f, min(spaceY0, y1), w, max(spaceY0, y1), spacePaint)
                 guidePaint.strokeWidth = 1.5f * density / currentScale()
                 guidePaint.pathEffect = null
@@ -4517,7 +4604,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
                     val hy = r.top - rotateHandleOffset()
                     handlePaint.style = Paint.Style.STROKE
                     handlePaint.strokeWidth = 1.5f * density / scale
-                    handlePaint.color = SELECTION_COLOR
+                    handlePaint.color = paperAccent
                     canvas.drawLine(hx, r.top, hx, hy + handle, handlePaint)
                     drawHandle(canvas, hx, hy, handle, scale)
                     // Rotation arrow inside the handle.
@@ -4545,7 +4632,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
             canvas.drawCircle(x, y, radius, handlePaint)
             handlePaint.style = Paint.Style.STROKE
             handlePaint.strokeWidth = 2f * density / scale
-            handlePaint.color = SELECTION_COLOR
+            handlePaint.color = paperAccent
             canvas.drawCircle(x, y, radius, handlePaint)
         }
 
@@ -4599,7 +4686,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
             canvas.concat(worldToView)
             val pointer = if (!cursorX.isNaN() && cursorPage in tops.indices) floatArrayOf(cursorX + lefts[cursorPage], cursorY + tops[cursorPage]) else null
             // The protractor under the ruler; the angle shows on the one being turned.
-            protractorTool.draw(canvas, dark, 1f / scale, showAngle = mode == Mode.RULER && ruler === protractorTool, pointer = pointer)
+            protractorTool.draw(canvas, dark, 1f / scale, showAngle = mode == Mode.RULER && ruler === protractorTool, pointer = pointer, accent = paperAccent)
             straightRuler.draw(canvas, dark, 1f / scale, showAngle = mode == Mode.RULER && ruler === straightRuler)
             if (mode == Mode.RULER_DRAW && rulerEdge == Ruler.ARC && rulerTo > rulerFrom) {
                 val (_, color, size) = rulerInk()
@@ -4642,7 +4729,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
             canvas.save()
             canvas.concat(pageMatrix(activePage))
             val (_, color, size) = rulerInk()
-            previewPaint.color = 0xFF2979FF.toInt()
+            previewPaint.color = paperAccent
             previewPaint.strokeWidth = 1.5f / scale
             canvas.drawLine(compassX, compassY, last[0], last[1], previewPaint)
             canvas.drawCircle(compassX, compassY, 3f / scale, previewPaint)
@@ -4769,7 +4856,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
                 canvas.drawRect(pts[k] - h, pts[k + 1] - h, pts[k] + h, pts[k + 1] + h, handlePaint)
                 handlePaint.style = Paint.Style.STROKE
                 handlePaint.strokeWidth = 2f * density / scale
-                handlePaint.color = SELECTION_COLOR
+                handlePaint.color = paperAccent
                 canvas.drawRect(pts[k] - h, pts[k + 1] - h, pts[k] + h, pts[k + 1] + h, handlePaint)
             }
         }
@@ -4789,8 +4876,6 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
 
         /** Vertical gap between pages in page units. */
         const val PAGE_GAP = 40f
-
-        private const val ANSWER_COLOR = 0xFF1E5BD8.toInt()
 
         /** Answers look written by hand where the system has such a font. */
         private val ANSWER_TYPEFACE: android.graphics.Typeface =
@@ -4837,6 +4922,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
         /** Height of a digit against the answer font's size: answers in the writer's hand. */
         private const val HAND_HEIGHT = 0.72f
         private const val SELECTION_COLOR = 0xFF1E5BD8.toInt()
+        private const val DARK_ACCENT_COLOR = 0xFF82AAFF.toInt()
         private const val HANDLE_DP = 9f
         private const val HANDLE_GRAB_DP = 28f
 

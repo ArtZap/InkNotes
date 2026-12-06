@@ -197,8 +197,9 @@ fun PhotoEditorDialog(
         }
     }
 
+    val darkScheme = colorsFor(LocalUiStyle.current, dark = true)
     Dialog(onDismissRequest = onCancel, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Surface(Modifier.fillMaxSize(), color = Color(0xFF1C1F23)) {
+        Surface(Modifier.fillMaxSize(), color = darkScheme.background) {
             Column(Modifier.fillMaxSize().safeDrawingPadding()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     TextButton(onClick = onCancel) { Text(tr("Отмена", "Cancel"), color = Color.White) }
@@ -296,7 +297,7 @@ fun PhotoEditorDialog(
                             dstOffset = IntOffset(fit.left.roundToInt(), fit.top.roundToInt()),
                             dstSize = IntSize(fit.width.roundToInt(), fit.height.roundToInt()),
                         )
-                        val accent = Color(0xFF4FC3F7)
+                        val accent = darkScheme.primary
                         when (mode) {
                             PhotoMode.CROP -> {
                                 val r = Rect(fit.left + crop[0] * fit.width, fit.top + crop[1] * fit.height, fit.left + crop[2] * fit.width, fit.top + crop[3] * fit.height)
@@ -332,8 +333,8 @@ fun PhotoEditorDialog(
                     if (busy) CircularProgressIndicator(Modifier.align(Alignment.Center))
                 }
                 // The step's own controls.
-                Column(Modifier.fillMaxWidth().background(Color(0xFF263238)).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    val hint = Color(0xFFB0BEC5)
+                Column(Modifier.fillMaxWidth().background(darkScheme.surfaceContainerHigh).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    val hint = darkScheme.onSurfaceVariant
                     when (mode) {
                         PhotoMode.CROP -> Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(tr("Тяните углы или стороны рамки внутрь, потом саму рамку.", "Drag the corners or sides of the frame in, then the frame itself."), color = hint, fontSize = 13.sp, modifier = Modifier.weight(1f))

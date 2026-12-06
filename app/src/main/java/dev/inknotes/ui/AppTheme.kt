@@ -646,6 +646,16 @@ fun colorsFor(style: UiStyle, dark: Boolean): ColorScheme = when (style) {
     UiStyle.NOTEBOOK -> if (dark) NotebookDark else NotebookLight
 }
 
+/** Colour of the desk behind the pages in the editor: matches the theme while keeping white pages distinct. */
+fun deskColor(style: UiStyle, dark: Boolean): Color = when (style) {
+    UiStyle.CLASSIC -> Color(dev.inknotes.editor.PaperStyle.of(dark).desk)
+    UiStyle.PREMIUM -> if (dark) Color(0xFF0E0D0B) else Color(0xFFECE5D5)
+    UiStyle.MINIMAL -> if (dark) Color(0xFF0B0B0B) else Color(0xFFEBEBE7)
+    UiStyle.MYSTIC -> if (dark) Color(0xFF2B2723) else Color(0xFFDFD5C3)
+    UiStyle.GLASS -> if (dark) Color(0xFF0B0E1A) else Color(0xFFE5E9F4)
+    UiStyle.NOTEBOOK -> if (dark) Color(0xFF181315) else Color(0xFFF2E2E9)
+}
+
 /** Display face of [style]: serif for the premium one. */
 fun displayFont(style: UiStyle): FontFamily = if (style.serif) FontFamily.Serif else FontFamily.Default
 

@@ -267,6 +267,9 @@ class ZoomPad(context: Context, private val host: PageEditorView) : FrameLayout(
         }
 
         override fun onDraw(canvas: Canvas) {
+            val accent = host.paperAccent
+            edgePaint.color = accent
+            guidePaint.color = (accent and 0x00FFFFFF) or 0x55000000
             canvas.drawColor(host.deskColor())
             canvas.save()
             canvas.clipRect(area)
@@ -283,6 +286,8 @@ class ZoomPad(context: Context, private val host: PageEditorView) : FrameLayout(
         }
 
         private fun drawBar(canvas: Canvas) {
+            barPaint.color = (host.themeSurface and 0x00FFFFFF) or 0xF2000000.toInt()
+            glyphPaint.color = host.themeOnSurface
             canvas.drawRect(0f, 0f, width.toFloat(), barHeight, barPaint)
             val size = barHeight - 8 * density
             val gap = 6 * density
@@ -295,7 +300,7 @@ class ZoomPad(context: Context, private val host: PageEditorView) : FrameLayout(
                     r.set(x, 4 * density, x + size, 4 * density + size)
                     x += size + gap
                 }
-                buttonPaint.color = if (pressed == b.ordinal) 0x66FFFFFF else 0x33FFFFFF
+                buttonPaint.color = (host.themeOnSurface and 0x00FFFFFF) or (if (pressed == b.ordinal) 0x33000000 else 0x16000000)
                 canvas.drawRoundRect(r, 8 * density, 8 * density, buttonPaint)
                 canvas.drawText(b.glyph, r.centerX(), r.centerY() + glyphPaint.textSize * 0.35f, glyphPaint)
             }
