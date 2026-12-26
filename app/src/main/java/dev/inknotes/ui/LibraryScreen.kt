@@ -48,6 +48,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -246,14 +247,13 @@ fun LibraryScreen(
                     }
                 }
                 IconAction(InkIcons.NewFolder, tr("Новая папка", "New folder"), { creatingFolder = true })
+                IconAction(InkIcons.Cloud, tr("Синхронизация (Google Диск, Яндекс Диск)", "Sync (Google Drive, Yandex Disk)"), { syncOpen = true })
+                IconAction(InkIcons.Delete, tr("Корзина", "Trash"), { trashOpen = true })
+                IconAction(InkIcons.Help, tr("Справка: все инструменты", "Help: all tools"), { helpOpen = true })
                 Box {
                     var moreMenu by remember { mutableStateOf(false) }
                     IconAction(InkIcons.More, tr("Ещё", "More"), { moreMenu = true })
                     DropdownMenu(expanded = moreMenu, onDismissRequest = { moreMenu = false }) {
-                        DropdownMenuItem(text = { Text(tr("Справка: все инструменты", "Help: all tools")) }, onClick = {
-                            moreMenu = false
-                            helpOpen = true
-                        })
                         DropdownMenuItem(text = { Text(tr("Выбрать несколько (переместить, экспорт)", "Select several (move, export)")) }, onClick = {
                             moreMenu = false
                             selecting = true
@@ -263,14 +263,6 @@ fun LibraryScreen(
                         DropdownMenuItem(text = { Text(tr("Экспорт всех тетрадей…", "Export all notebooks…")) }, onClick = {
                             moreMenu = false
                             export(folders.filter { it.parent == null }.map { it.id }.toSet(), notebooks.map { it.id }.toSet(), tr("Все тетради", "All notebooks"))
-                        })
-                        DropdownMenuItem(text = { Text(tr("Синхронизация (Google Диск, Яндекс Диск)…", "Sync (Google Drive, Yandex Disk)…")) }, onClick = {
-                            moreMenu = false
-                            syncOpen = true
-                        })
-                        DropdownMenuItem(text = { Text(tr("Корзина…", "Trash…")) }, onClick = {
-                            moreMenu = false
-                            trashOpen = true
                         })
                         if (backup != null) {
                             DropdownMenuItem(text = { Text(tr("Автокопия…", "Auto backup…")) }, onClick = {
@@ -436,9 +428,9 @@ fun LibraryScreen(
     if (creating) {
         CreateNotebookDialog(
             onDismiss = { creating = false },
-            onCreate = { title, background, size, cover, art, plastic ->
+            onCreate = { title, background, size, cover, art, plastic, emoji ->
                 creating = false
-                onOpen(repo.setPlasticKind(repo.create(title, background.kind, cover, folderId, art, background, size), plastic))
+                onOpen(repo.setPlasticKind(repo.create(title, background.kind, cover, folderId, art, background, size, coverEmoji = emoji), plastic))
             },
         )
     }
@@ -543,10 +535,11 @@ fun LibraryScreen(
             nb = nb,
             folders = folders,
             onDismiss = { editing = null },
-            onSave = { title, cover, newFolder, favorite, art, plastic ->
+            onSave = { title, cover, newFolder, favorite, art, plastic, emoji ->
                 var updated = nb
                 if (plastic.ordinal != nb.plasticKindOrDefault()) updated = repo.setPlasticKind(updated, plastic.ordinal)
                 if (art.ordinal != nb.coverArtOrDefault()) updated = repo.setCoverArt(updated, art.ordinal)
+                if (emoji != nb.coverEmoji) updated = repo.setCoverEmoji(updated, emoji)
                 if (favorite != nb.favorite) updated = repo.setFavorite(updated, favorite)
                 if (title != nb.title) updated = repo.rename(updated, title)
                 if (cover != nb.coverColor()) updated = repo.setCover(updated, cover)
@@ -773,26 +766,34 @@ private fun FolderCard(
 private fun NotebookCard(nb: Notebook, subtitle: String, onClick: () -> Unit, onLongClick: () -> Unit, selected: Boolean? = null, number: Int = 0, glass: Boolean = false) {
     val dark = MaterialTheme.colorScheme.background.red < 0.3f
     val see = if (glass) Glass(rememberFirstPage(nb, dark), dark) else null
+    val coverOverlay: @Composable () -> Unit = {
+        if (selected != null || nb.coverEmoji != null) {
+            Box(Modifier.fillMaxSize()) {
+                nb.coverEmoji?.let { CoverEmojiBadge(it, Modifier.align(Alignment.TopStart)) }
+                if (selected != null) SelectMark(selected, Modifier.align(Alignment.TopEnd))
+            }
+        }
+    }
     Column(Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)) {
         if (LocalUiStyle.current == UiStyle.GLASS) {
             GlassCover(nb.coverColor(), nb.title, dark, Modifier.fillMaxWidth().aspectRatio(0.72f), glass = see) {
-                if (selected != null) Box(Modifier.fillMaxSize()) { SelectMark(selected, Modifier.align(Alignment.TopEnd)) }
+                coverOverlay()
             }
         } else if (LocalUiStyle.current == UiStyle.NOTEBOOK) {
             PlasticCover(nb.coverColor(), nb.title, nb.pageIds.size, PlasticKind.of(nb.plasticKindOrDefault()), Modifier.fillMaxWidth().aspectRatio(0.72f), glass = see) {
-                if (selected != null) Box(Modifier.fillMaxSize()) { SelectMark(selected, Modifier.align(Alignment.TopEnd)) }
+                coverOverlay()
             }
         } else if (LocalUiStyle.current == UiStyle.MYSTIC) {
             MysticCover(nb.coverColor(), nb.title, CoverArt.of(nb.coverArtOrDefault()), Modifier.fillMaxWidth().aspectRatio(0.72f), glass = see) {
-                if (selected != null) Box(Modifier.fillMaxSize()) { SelectMark(selected, Modifier.align(Alignment.TopEnd)) }
+                coverOverlay()
             }
         } else if (LocalUiStyle.current == UiStyle.PREMIUM) {
             LeatherCover(nb.coverColor(), nb.title, Modifier.fillMaxWidth().aspectRatio(0.72f), glass = see) {
-                if (selected != null) Box(Modifier.fillMaxSize()) { SelectMark(selected, Modifier.align(Alignment.TopEnd)) }
+                coverOverlay()
             }
         } else if (LocalUiStyle.current == UiStyle.MINIMAL) {
             MatteCover(nb.coverColor(), nb.title, number, Modifier.fillMaxWidth().aspectRatio(0.72f), glass = see) {
-                if (selected != null) Box(Modifier.fillMaxSize()) { SelectMark(selected, Modifier.align(Alignment.TopEnd)) }
+                coverOverlay()
             }
         } else
         Card(shape = RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 12.dp, bottomEnd = 12.dp)) {
@@ -810,6 +811,7 @@ private fun NotebookCard(nb: Notebook, subtitle: String, onClick: () -> Unit, on
                     .background(if (see != null) cover.copy(alpha = GLASS_ALPHA) else cover),
                 contentAlignment = Alignment.BottomStart,
             ) {
+                nb.coverEmoji?.let { CoverEmojiBadge(it, Modifier.align(Alignment.TopStart)) }
                 if (selected != null) SelectMark(selected, Modifier.align(Alignment.TopEnd))
                 Text(
                     nb.title,
@@ -901,8 +903,60 @@ private fun CoverChoices(selected: Int, onSelect: (Int) -> Unit) {
     }
 }
 
+/** Mnemonic emoji badge on a notebook cover (Notion-style quick recognition). */
 @Composable
-private fun CreateNotebookDialog(onDismiss: () -> Unit, onCreate: (String, PageBackground, PageSize, Int, Int, Int) -> Unit) {
+private fun CoverEmojiBadge(emoji: String, modifier: Modifier) {
+    Surface(
+        modifier = modifier.padding(10.dp),
+        shape = RoundedCornerShape(10.dp),
+        color = Color.Black.copy(alpha = 0.22f),
+    ) {
+        Text(
+            emoji,
+            fontSize = 22.sp,
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp),
+        )
+    }
+}
+
+private val COVER_EMOJIS = listOf(
+    "📐", "∑", "⚛️", "🧪", "💻", "📚", "📝", "🧠",
+    "🎨", "🌍", "📜", "🇬🇧", "🎵", "⚙️", "💡", "⭐",
+    "🔥", "🎯", "📅", "🧬", "📊", "✏️",
+)
+
+@Composable
+private fun EmojiChoices(selected: String?, onSelect: (String?) -> Unit) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        val noneOn = selected.isNullOrEmpty()
+        Surface(
+            onClick = { onSelect(null) },
+            shape = RoundedCornerShape(8.dp),
+            color = if (noneOn) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+            border = if (noneOn) androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+        ) {
+            Text(
+                tr("Нет", "None"),
+                fontSize = 12.sp,
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            )
+        }
+        for (e in COVER_EMOJIS) {
+            val on = selected == e
+            Surface(
+                onClick = { onSelect(e) },
+                shape = RoundedCornerShape(8.dp),
+                color = if (on) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                border = if (on) androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
+            ) {
+                Text(e, fontSize = 18.sp, modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreateNotebookDialog(onDismiss: () -> Unit, onCreate: (String, PageBackground, PageSize, Int, Int, Int, String?) -> Unit) {
     var title by remember { mutableStateOf("") }
     var format by remember { mutableStateOf(PaperFormat.A4) }
     var landscape by remember { mutableStateOf(false) }
@@ -911,6 +965,7 @@ private fun CreateNotebookDialog(onDismiss: () -> Unit, onCreate: (String, PageB
     var lines by remember { mutableFloatStateOf(1f) }
     val darkUi = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     var cover by remember { mutableStateOf(Notebook.COVERS.random()) }
+    var emoji by remember { mutableStateOf<String?>(null) }
     var art by remember { mutableStateOf(CoverArt.entries.random()) }
     var plastic by remember { mutableStateOf(PlasticKind.entries.random()) }
     var more by remember { mutableStateOf(false) }
@@ -925,6 +980,8 @@ private fun CreateNotebookDialog(onDismiss: () -> Unit, onCreate: (String, PageB
                     label = { Text(tr("Название", "Title")) },
                     singleLine = true,
                 )
+                Text(tr("Значок (эмодзи)", "Badge (emoji)"))
+                EmojiChoices(emoji) { emoji = it }
                 Text(tr("Цвет тетради", "Notebook colour"))
                 CoverChoices(cover) { cover = it }
                 CoverArtChoices(cover, art, plastic, { art = it }, { plastic = it })
@@ -952,7 +1009,7 @@ private fun CreateNotebookDialog(onDismiss: () -> Unit, onCreate: (String, PageB
             }
         },
         confirmButton = {
-            Button(onClick = { onCreate(title.trim().ifEmpty { tr("Без названия", "Untitled") }, PageBackground(template, lines = lines), if (canvas) PageSize.CANVAS else PageSize(format, landscape), cover, art.ordinal, plastic.ordinal) }) { Text(tr("Создать", "Create")) }
+            Button(onClick = { onCreate(title.trim().ifEmpty { tr("Без названия", "Untitled") }, PageBackground(template, lines = lines), if (canvas) PageSize.CANVAS else PageSize(format, landscape), cover, art.ordinal, plastic.ordinal, emoji) }) { Text(tr("Создать", "Create")) }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(tr("Отмена", "Cancel")) } },
     )
@@ -963,12 +1020,13 @@ private fun EditNotebookDialog(
     nb: Notebook,
     folders: List<Folder>,
     onDismiss: () -> Unit,
-    onSave: (title: String, cover: Int, folder: String?, favorite: Boolean, art: CoverArt, plastic: PlasticKind) -> Unit,
+    onSave: (title: String, cover: Int, folder: String?, favorite: Boolean, art: CoverArt, plastic: PlasticKind, emoji: String?) -> Unit,
     onDelete: () -> Unit,
 ) {
     var favorite by remember { mutableStateOf(nb.favorite) }
     var title by remember { mutableStateOf(nb.title) }
     var cover by remember { mutableStateOf(nb.coverColor()) }
+    var emoji by remember { mutableStateOf(nb.coverEmoji) }
     var art by remember { mutableStateOf(CoverArt.of(nb.coverArtOrDefault())) }
     var plastic by remember { mutableStateOf(PlasticKind.of(nb.plasticKindOrDefault())) }
     var folder by remember { mutableStateOf(nb.folder?.takeIf { id -> folders.any { it.id == id } }) }
@@ -978,7 +1036,7 @@ private fun EditNotebookDialog(
         title = { Text(if (confirmDelete) tr("Удалить «${nb.title}»?", "Delete “${nb.title}”?") else tr("Тетрадь", "Notebook")) },
         text = {
             if (confirmDelete) {
-                Text(tr("Тетрадь попадёт в корзину: её можно восстановить в течение 30 дней (меню «Ещё» → «Корзина…»).", "The notebook goes to the trash: it can be restored within 30 days (menu “More” → “Trash…”)."))
+                Text(tr("Тетрадь попадёт в корзину: её можно восстановить в течение 30 дней (кнопка корзины в шапке).", "The notebook goes to the trash: it can be restored within 30 days (trash button in the header)."))
             } else {
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     OutlinedTextField(
@@ -988,6 +1046,8 @@ private fun EditNotebookDialog(
                         singleLine = true,
                     )
                     FilterChip(selected = favorite, onClick = { favorite = !favorite }, label = { Text(if (favorite) tr("★ В избранном", "★ Favourite") else tr("☆ В избранное", "☆ Add to favourites")) })
+                    Text(tr("Значок (эмодзи)", "Badge (emoji)"))
+                    EmojiChoices(emoji) { emoji = it }
                     Text(tr("Обложка", "Cover"))
                     CoverChoices(cover) { cover = it }
                     CoverArtChoices(cover, art, plastic, { art = it }, { plastic = it })
@@ -1002,7 +1062,7 @@ private fun EditNotebookDialog(
             if (confirmDelete) {
                 Button(onClick = onDelete) { Text(tr("Удалить", "Delete")) }
             } else {
-                Button(onClick = { onSave(title.trim().ifEmpty { nb.title }, cover, folder, favorite, art, plastic) }) { Text(tr("Сохранить", "Save")) }
+                Button(onClick = { onSave(title.trim().ifEmpty { nb.title }, cover, folder, favorite, art, plastic, emoji) }) { Text(tr("Сохранить", "Save")) }
             }
         },
         dismissButton = {

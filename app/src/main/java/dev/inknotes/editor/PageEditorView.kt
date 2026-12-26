@@ -113,6 +113,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
         fun onUndoGesture()
         fun onRedoGesture()
         fun onSelectionChanged(count: Int)
+        fun onSelectionBoundsChanged(rect: RectF?) {}
         fun onPendingAreaChanged(pending: Boolean)
         fun onVisiblePageChanged(index: Int)
 
@@ -1123,6 +1124,15 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
 
     /** Bounds of the selection on its page (before any drag in progress). */
     fun selectionRect(): RectF? = rawSelectionBounds()?.let(::RectF)
+
+    /** Bounds of the selection in view pixels (for floating selection bar placement). */
+    fun selectionViewRect(): RectF? {
+        if (selected.isEmpty() || selectionPage !in lefts.indices) return null
+        val r = selectionBounds() ?: return null
+        val out = RectF(r)
+        pageMatrix(selectionPage).mapRect(out)
+        return out
+    }
 
     fun selectionSize(): Pair<Float, Float>? = rawSelectionBounds()?.let { it.width() to it.height() }
 
@@ -3679,6 +3689,7 @@ class PageEditorView(context: Context) : FrameLayout(context), InProgressStrokes
             currentPage = visible
             listener?.onVisiblePageChanged(visible)
         }
+        if (selected.isNotEmpty()) listener?.onSelectionBoundsChanged(selectionViewRect())
     }
 
     /**

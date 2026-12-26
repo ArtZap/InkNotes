@@ -178,6 +178,16 @@ class AppPrefs(context: Context) {
         get() = prefs.getBoolean(TOOLBAR_INTRO, false)
         set(value) = prefs.edit().putBoolean(TOOLBAR_INTRO, value).apply()
 
+    /** Tablet-ergonomic side toolbars (left: tools, right: undo/color/insert, floating selection bar). */
+    var sideBars: Boolean
+        get() = prefs.getBoolean(SIDE_BARS, true)
+        set(value) = prefs.edit().putBoolean(SIDE_BARS, value).apply()
+
+    /** Quick inline "+" block button on the page canvas (WYSIWYM semantic blocks). */
+    var inlineBlocks: Boolean
+        get() = prefs.getBoolean(INLINE_BLOCKS, true)
+        set(value) = prefs.edit().putBoolean(INLINE_BLOCKS, value).apply()
+
     /** The folder (a document tree the user granted) for automatic backups, or null. */
     var backupFolder: String?
         get() = prefs.getString(BACKUP_FOLDER, null)
@@ -315,6 +325,8 @@ class AppPrefs(context: Context) {
         const val UNITS = "mathUnits"
         const val TOOLBAR = "toolbarLayout"
         const val TOOLBAR_INTRO = "toolbarIntroShown"
+        const val SIDE_BARS = "sideBars"
+        const val INLINE_BLOCKS = "inlineBlocks"
         const val STRAIGHT_HIGHLIGHTER = "straightHighlighter"
         const val MATH = "math"
         const val THEME = "theme"

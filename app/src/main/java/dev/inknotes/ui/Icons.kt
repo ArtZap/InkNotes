@@ -118,10 +118,23 @@ object InkIcons {
     val TableAddColumn by lazy { icon("table-add-col", "M3.5,4h10v16h-10zM3.5,9.3h10M3.5,14.7h10M8.5,4v16", accent = "M19,9v6M16,12h6") }
     val TableRemoveRow by lazy { icon("table-remove-row", "M4,3.5h16v10H4zM4,8.5h16M9.3,3.5v10M14.7,3.5v10", accent = "M9,19h6") }
     val TableRemoveColumn by lazy { icon("table-remove-col", "M3.5,4h10v16h-10zM3.5,9.3h10M3.5,14.7h10M8.5,4v16", accent = "M16,12h6") }
-    val Stamp by lazy { icon("stamp", "M9.5,4.8a2.5,2.5 0,0 1,5 0c0,2 -1,3 -1,5.2h-3c0,-2.2 -1,-3.2 -1,-5.2zM5,10h14a1,1 0,0 1,1 1v3.5H4V11a1,1 0,0 1,1 -1zM5.5,14.5v2h13v-2M6,20h12") }
+    /** Rubber stamp: rounded handle, wide base and a crisp imprint line beneath. */
+    val Stamp by lazy {
+        icon(
+            "stamp",
+            "M10,4.5a2,2 0,0 1,4 0c0,1.6 -0.8,2.6 -0.8,4.5h-2.4c0,-1.9 -0.8,-2.9 -0.8,-4.5zM5,9h14a1.5,1.5 0,0 1,1.5 1.5v3a1,1 0,0 1,-1 1h-15a1,1 0,0 1,-1 -1v-3A1.5,1.5 0,0 1,5 9z",
+            accent = "M4.5,18.5h15",
+        )
+    }
 
-    /** Equals sign with a spark: answers appear by themselves. */
-    val Calc by lazy { icon("calc", "M3.5,10h9M3.5,15h9", accent = "M18,4.5v7M14.5,8h7M15.6,5.6l4.8,4.8M20.4,5.6l-4.8,4.8") }
+    /** Equals sign with a crisp four-point spark: answers appear automatically. */
+    val Calc by lazy {
+        icon(
+            "calc",
+            "M3.5,9.5h9.5M3.5,14.5h9.5",
+            accent = "M18,4.5L19,7.5L22,8.5L19,9.5L18,12.5L17,9.5L14,8.5L17,7.5z",
+        )
+    }
 
     val Back by lazy { icon("back", "M19,12H5M11,6L5,12L11,18") }
     val Undo by lazy { icon("undo", "M9,14L4,9L9,4M4,9H14.5a5.5,5.5 0,0 1,0 11H11") }
@@ -246,14 +259,22 @@ object InkIcons {
     val Scribble by lazy { icon("scribble", "M4,8l3,8l3,-8l3,8l3,-8l3,8") }
     val Help by lazy { icon("help", "M12,3a9,9 0,1 0,0 18a9,9 0,1 0,0 -18z", accent = "M9.5,9.5a2.5,2.5 0,1 1,3.5 2.3c-0.7,0.3 -1,0.9 -1,1.7M12,16.5v0.5") }
     val AllFunctions by lazy { icon("all-functions", "M4,4h7v7h-7zM13,4h7v7h-7zM4,13h7v7h-7zM13,13h7v7h-7z") }
-    val ZoomWindow by lazy { icon("zoom-window", "M3,4h18v16h-18zM3,13h18", accent = "M8,7.5h4v3h-4zM6,16.5c1.5,-1.5 3,1.5 4.5,0s3,1.5 4.5,0s2,1 3,0") }
+    /** Zoom window: magnifying glass with a plus over a cropped window frame. */
+    val ZoomWindow by lazy {
+        icon(
+            "zoom-window",
+            "M4,8V4.5a0.5,0.5 0,0 1,0.5 -0.5H8M16,4h3.5a0.5,0.5 0,0 1,0.5 0.5V8M4,16v3.5a0.5,0.5 0,0 0,0.5 0.5H8",
+            accent = "M11.5,7.5a4.2,4.2 0,1 0,0 8.4a4.2,4.2 0,1 0,0 -8.4zM14.6,14.8L19.5,19.5M11.5,9.8v3.8M9.6,11.7h3.8",
+        )
+    }
     val PdfShare by lazy { icon("pdf-share", "M6,3h8l4,4v5M14,3v4h4M6,3v18h6", accent = "M14,18h7M18,15l3,3l-3,3") }
     val Export by lazy { icon("export", "M6,3h8l4,4v14h-12zM14,3v4h4", accent = "M9,12h6M9,15h6M9,18h4") }
     val Print by lazy { icon("print", "M7,9V3h10v6M5,9h14a2,2 0,0 1,2,2v6h-4M7,17h-4v-6a2,2 0,0 1,2,-2M7,14h10v7h-10z") }
     val Scan by lazy { icon("scan", "M4,8V4h4M16,4h4v4M20,16v4h-4M8,20h-4v-4", accent = "M8,8h8v8h-8zM10,11h4M10,13.5h3") }
     val PhotoEdit by lazy { icon("photo-edit", "M7,3v14h14M3,7h14v14", accent = "M10,14l2.5,-3l2,2.5l1.5,-1.5l1,2") }
     val Pressure by lazy { icon("pressure", "M9,3h6l-1,8h-4zM10,11l2,5l2,-5", accent = "M4,20h16") }
-    val Formula by lazy { icon("formula", "M4,6h6M7,6v12", accent = "M13,9l6,0M13,15h6M16,12a1,1 0,1 0,0.01 0") }
+    /** Typeset formula: classic mathematical sigma. */
+    val Formula by lazy { icon("formula", "M18,5.5H6.5L13,12L6.5,18.5H18", accent = "M18,5.5v2M18,16.5v2") }
     val Protractor by lazy { icon("protractor", "M3,17a9,9 0,0 1,18 0zM3,17v2h18v-2", accent = "M12,17l5,-6M7,14.5l0.8,0.8M12,10v1M16.2,12.5l-0.8,0.6") }
     val Compass by lazy { icon("compass", "M12,3v3M12,6l-5,14M12,6l5,14M8.5,15h7", accent = "M12,4.5a1.5,1.5 0,1 0,0.01 0") }
     val Timer by lazy { icon("timer", "M12,6a7.5,7.5 0,1 0,0.01 0zM10,2.5h4M12,2.5v3.5", accent = "M12,13.5V9.5M12,13.5l3,2") }

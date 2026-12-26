@@ -418,12 +418,30 @@ private fun StylePreview(style: UiStyle, dark: Boolean, modifier: Modifier) {
     }
 }
 
-/** How editing feels: ticks under the fingers, the brush shown under the pen. */
+/** How editing feels: ticks under the fingers, the brush shown under the pen, tablet layout toggles. */
 @Composable
 private fun FeelSettings() {
     val prefs = AppServices.get(androidx.compose.ui.platform.LocalContext.current).prefs
+    var sideBars by remember { mutableStateOf(prefs.sideBars) }
+    var inlineBlocks by remember { mutableStateOf(prefs.inlineBlocks) }
     var haptics by remember { mutableStateOf(prefs.haptics) }
     var preview by remember { mutableStateOf(prefs.brushPreview) }
+    SwitchRow(
+        tr("Боковые панели в редакторе", "Side toolbars in editor"),
+        tr("Инструменты слева, цвет и отмена справа под большие пальцы, меню выделения рядом с объектом. Выключите, чтобы вернуть классические верхние панели", "Tools on the left, colour and undo on the right within thumb reach, selection bar next to the object. Turn off for the classic top bars"),
+        sideBars,
+    ) {
+        sideBars = it
+        prefs.sideBars = it
+    }
+    SwitchRow(
+        tr("Кнопка «+» для блоков на листе", "Inline “+” block insert on page"),
+        tr("Быстрая вставка смысловых блоков прямо на рабочей области (Заголовок, Термин, Важно, Формула, Пример, Вопрос, Таблица, Фото). Выключите для классического листа", "Quickly insert semantic blocks right on the canvas (Heading, Term, Important, Formula, Example, Question, Table, Photo). Turn off for the classic blank canvas"),
+        inlineBlocks,
+    ) {
+        inlineBlocks = it
+        prefs.inlineBlocks = it
+    }
     SwitchRow(
         tr("Тактильный отклик", "Haptic feedback"),
         tr("Лёгкий щелчок, когда фигура выпрямилась, штрих стёрт, линейка встала на 0°, 45°, 90°, выделено лассо, отменено двумя пальцами", "A light tick when a shape snaps, a stroke is erased, the ruler meets 0°, 45°, 90°, the lasso selects, two fingers undo"),

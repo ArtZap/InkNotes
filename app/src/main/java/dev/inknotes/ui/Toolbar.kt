@@ -348,18 +348,88 @@ fun ToolbarIntroDialog(onPick: (Toolbars.Preset) -> Unit, onCustomize: () -> Uni
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun PresetCard(p: Toolbars.Preset, selected: Boolean = false, onClick: () -> Unit) {
+private fun PresetCard(p: Toolbars.Preset, selected: Boolean = false, sideBars: Boolean = true, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         shape = RoundedCornerShape(12.dp),
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceVariant,
+        border = if (selected) androidx.compose.foundation.BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary) else null,
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(Modifier.padding(12.dp)) {
-            Text(p.title, fontWeight = FontWeight.SemiBold)
-            Text(p.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), maxLines = 1) {
-                for (id in p.layout.tools + p.layout.top) InkIcon(BarCatalog.icon(id), contentDescription = null, Modifier.size(18.dp))
+        Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            PresetThumbnail(p, sideBars = sideBars)
+            Column(Modifier.weight(1f)) {
+                Text(p.title, fontWeight = FontWeight.SemiBold)
+                Text(p.note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                FlowRow(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(2.dp), maxLines = 1) {
+                    for (id in (p.layout.tools + p.layout.top).take(10)) InkIcon(BarCatalog.icon(id), contentDescription = null, Modifier.size(16.dp))
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Miniature tablet preview of a toolbar preset: shows the sheet in the middle and how dense
+ * the bars around it are (side rails in the tablet layout, top rows in the classic layout).
+ */
+@Composable
+private fun PresetThumbnail(p: Toolbars.Preset, sideBars: Boolean) {
+    val frame = MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+    val sheet = MaterialTheme.colorScheme.surface
+    val line = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+    val accent = MaterialTheme.colorScheme.primary
+    val rail = MaterialTheme.colorScheme.surfaceContainerHighest
+    val leftDots = p.layout.tools.size.coerceIn(3, 6)
+    val rightDots = p.layout.top.size.coerceIn(3, 8)
+    androidx.compose.foundation.Canvas(
+        Modifier
+            .size(width = 76.dp, height = 56.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerLow)
+            .border(1.dp, frame, RoundedCornerShape(8.dp)),
+    ) {
+        val w = size.width
+        val h = size.height
+        val pad = 4.dp.toPx()
+        val r = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx())
+        if (sideBars) {
+            // Sheet in the middle with subtle ruling.
+            val sheetL = w * 0.22f
+            val sheetR = w * 0.78f
+            val sheetT = h * 0.16f
+            val sheetB = h * 0.88f
+            drawRoundRect(sheet, Offset(sheetL, sheetT), androidx.compose.ui.geometry.Size(sheetR - sheetL, sheetB - sheetT), r)
+            for (i in 1..4) {
+                val y = sheetT + (sheetB - sheetT) * i / 5f
+                drawLine(line, Offset(sheetL + 3f, y), Offset(sheetR - 3f, y), 1f)
+            }
+            // Left rail (tools) and right rail (actions/color).
+            val railW = w * 0.13f
+            drawRoundRect(rail, Offset(pad, h * 0.20f), androidx.compose.ui.geometry.Size(railW, h * 0.60f), r)
+            drawRoundRect(rail, Offset(w - pad - railW, h * 0.20f), androidx.compose.ui.geometry.Size(railW, h * 0.60f), r)
+            for (i in 0 until leftDots) {
+                val cy = h * 0.26f + (h * 0.48f) * i / (leftDots - 1).coerceAtLeast(1)
+                drawCircle(if (i == 0) accent else frame, 1.8.dp.toPx(), Offset(pad + railW / 2f, cy))
+            }
+            val shownRight = rightDots.coerceAtMost(5)
+            for (i in 0 until shownRight) {
+                val cy = h * 0.26f + (h * 0.48f) * i / (shownRight - 1).coerceAtLeast(1)
+                drawCircle(if (i == 2) accent else frame, 1.8.dp.toPx(), Offset(w - pad - railW / 2f, cy))
+            }
+        } else {
+            // Classic layout: two top bars above the sheet.
+            drawRoundRect(rail, Offset(pad, pad), androidx.compose.ui.geometry.Size(w - pad * 2, h * 0.28f), r)
+            val topDots = (leftDots + rightDots).coerceAtMost(10)
+            for (i in 0 until topDots) {
+                val cx = pad + 6f + (w - pad * 2 - 12f) * i / (topDots - 1).coerceAtLeast(1)
+                drawCircle(if (i == 0) accent else frame, 1.5.dp.toPx(), Offset(cx, pad + h * 0.14f))
+            }
+            val sheetT = h * 0.36f
+            drawRoundRect(sheet, Offset(pad * 1.5f, sheetT), androidx.compose.ui.geometry.Size(w - pad * 3f, h - sheetT - pad), r)
+            for (i in 1..3) {
+                val y = sheetT + (h - sheetT - pad) * i / 4f
+                drawLine(line, Offset(pad * 2f, y), Offset(w - pad * 2f, y), 1f)
             }
         }
     }
@@ -373,7 +443,15 @@ private fun PresetCard(p: Toolbars.Preset, selected: Boolean = false, onClick: (
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun CustomizeBarsDialog(initial: ToolbarLayout, onChange: (ToolbarLayout) -> Unit, onDismiss: () -> Unit) {
+fun CustomizeBarsDialog(
+    initial: ToolbarLayout,
+    onChange: (ToolbarLayout) -> Unit,
+    onDismiss: () -> Unit,
+    sideBars: Boolean = true,
+    onSideBars: ((Boolean) -> Unit)? = null,
+    inlineBlocks: Boolean = true,
+    onInlineBlocks: ((Boolean) -> Unit)? = null,
+) {
     var layout by remember { mutableStateOf(initial) }
     fun set(l: ToolbarLayout) {
         layout = l
@@ -422,10 +500,44 @@ fun CustomizeBarsDialog(initial: ToolbarLayout, onChange: (ToolbarLayout) -> Uni
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Column(Modifier.weight(1f).verticalScroll(rememberScrollState(), enabled = dragging == null).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        if (onSideBars != null || onInlineBlocks != null) {
+                            Surface(shape = RoundedCornerShape(12.dp), color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)) {
+                                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (onSideBars != null) {
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(tr("Боковые панели (под планшет)", "Side toolbars (tablet layout)"), fontWeight = FontWeight.SemiBold)
+                                                Text(
+                                                    tr("Инструменты слева, цвет и отмена справа, меню выделения у объекта. Выключите для классических верхних панелей", "Tools on the left, colour and undo on the right, selection menu near the object. Turn off for classic top bars"),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            Spacer(Modifier.width(12.dp))
+                                            androidx.compose.material3.Switch(checked = sideBars, onCheckedChange = onSideBars)
+                                        }
+                                    }
+                                    if (onInlineBlocks != null) {
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Column(Modifier.weight(1f)) {
+                                                Text(tr("Кнопка «+» для блоков на листе", "Inline “+” block insert on page"), fontWeight = FontWeight.SemiBold)
+                                                Text(
+                                                    tr("Быстрая вставка смысловых блоков прямо на рабочей области (Заголовок, Термин, Важно, Формула, Пример, Вопрос)", "Quickly insert semantic blocks on the canvas (Heading, Term, Important, Formula, Example, Question)"),
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            }
+                                            Spacer(Modifier.width(12.dp))
+                                            androidx.compose.material3.Switch(checked = inlineBlocks, onCheckedChange = onInlineBlocks)
+                                        }
+                                    }
+                                }
+                            }
+                        }
                         Text(tr("Готовые наборы", "Ready-made sets"), style = MaterialTheme.typography.titleSmall)
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             for (p in Toolbars.Preset.entries) {
-                                Box(Modifier.weight(1f)) { PresetCard(p, selected = layout == p.layout, onClick = { set(p.layout) }) }
+                                PresetCard(p, selected = layout == p.layout, sideBars = sideBars, onClick = { set(p.layout) })
                             }
                         }
                         BarsPreview(layout, fits, overflow)

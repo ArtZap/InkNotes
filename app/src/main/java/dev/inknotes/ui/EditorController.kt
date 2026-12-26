@@ -183,6 +183,34 @@ class EditorController(
     var toolbarIntro by mutableStateOf(!prefs.toolbarIntroShown)
         private set
 
+    /** Tablet-ergonomic side rails (left tools, right actions, floating selection bar). */
+    var sideBars by mutableStateOf(prefs.sideBars)
+        private set
+
+    fun toggleSideBars(on: Boolean) {
+        sideBars = on
+        prefs.sideBars = on
+    }
+
+    /** Inline "+" button on the canvas for quick WYSIWYM semantic blocks. */
+    var inlineBlocks by mutableStateOf(prefs.inlineBlocks)
+        private set
+
+    fun toggleInlineBlocks(on: Boolean) {
+        inlineBlocks = on
+        prefs.inlineBlocks = on
+    }
+
+    /** Re-reads layout toggles from prefs (after returning from library settings). */
+    fun syncLayoutPrefs() {
+        sideBars = prefs.sideBars
+        inlineBlocks = prefs.inlineBlocks
+    }
+
+    /** Selection rectangle in view pixels (for the floating context bar in side-bars mode). */
+    var selectionViewBox by mutableStateOf<android.graphics.RectF?>(null)
+        private set
+
     fun closeToolbarIntro() {
         toolbarIntro = false
         prefs.toolbarIntroShown = true
@@ -1028,6 +1056,70 @@ class EditorController(
     /** The selection is one text box (it can be edited). */
     var selectedText by mutableStateOf<String?>(null)
         private set
+
+    /** Semantic block types for the inline "+" (WYSIWYM) menu. */
+    enum class SemanticBlockKind(val title: String, val badge: String, val accentArgb: Int, val placeholder: String) {
+        HEADING(tr("Заголовок", "Heading"), "H", 0xFF3D63C9.toInt(), tr("Заголовок раздела…", "Section heading…")),
+        TERM(tr("Термин / определение", "Term / definition"), "T", 0xFF2B6CB0.toInt(), tr("Термин — определение…", "Term — definition…")),
+        IMPORTANT(tr("Важно", "Important"), "!", 0xFFD94A38.toInt(), tr("Важное замечание…", "Important note…")),
+        FORMULA(tr("Формула", "Formula"), "Σ", 0xFF7B4BB8.toInt(), tr("f(x) = …", "f(x) = …")),
+        EXAMPLE(tr("Пример", "Example"), "▸", 0xFF2F855A.toInt(), tr("Пример…", "Example…")),
+        QUESTION(tr("Вопрос", "Question"), "?", 0xFFD69E2E.toInt(), tr("Вопрос для повторения…", "Review question…")),
+    }
+
+    /**
+     * Inserts a structured WYSIWYM-style block (callout frame + typed text) onto the current page
+     * as native strokes and a text box, so it works with undo, lasso, PDF export and older versions.
+     */
+    fun insertSemanticBlock(kind: SemanticBlockKind, text: String) {
+        val v = view ?: return
+        val body = text.trim()
+        if (body.isEmpty()) return
+        val page = pageIndex
+        val c = v.visibleCenter(page)
+        val width = pageWidth(page)
+        val maxW = (width * 0.72f).coerceAtLeast(240f)
+        if (kind == SemanticBlockKind.HEADING) {
+            val t = dev.inknotes.data.PageText(body.take(dev.inknotes.data.PageText.MAX_CHARS), TEXT_SIZE * 1.45f, penColor)
+            val box = dev.inknotes.editor.TextBoxes.box(t, 0f, 0f, maxW)
+            val x = (c[0] - box.w / 2f).coerceIn(16f, (width - box.w - 16f).coerceAtLeast(16f))
+            val y = (c[1] - box.h / 2f).coerceAtLeast(16f)
+            val underline = Stamps.stroke(floatArrayOf(x, y + box.h + 6f, x + box.w, y + box.h + 6f), kind.accentArgb, 2.2f)
+            selectTool(Tool.LASSO)
+            v.insert(page, strokes = listOf(underline), images = listOf(box.moved(x = x, y = y)))
+            return
+        }
+        val prefix = when (kind) {
+            SemanticBlockKind.TERM -> tr("Определение: ", "Definition: ")
+            SemanticBlockKind.IMPORTANT -> tr("! Важно: ", "! Important: ")
+            SemanticBlockKind.FORMULA -> ""
+            SemanticBlockKind.EXAMPLE -> tr("▸ Пример: ", "▸ Example: ")
+            SemanticBlockKind.QUESTION -> tr("? Вопрос: ", "? Question: ")
+            SemanticBlockKind.HEADING -> ""
+        }
+        val full = (prefix + body).take(dev.inknotes.data.PageText.MAX_CHARS)
+        val fontSize = if (kind == SemanticBlockKind.FORMULA) TEXT_SIZE * 1.15f else TEXT_SIZE
+        val padX = 22f
+        val padY = 14f
+        val t = dev.inknotes.data.PageText(full, fontSize, penColor)
+        val box = dev.inknotes.editor.TextBoxes.box(t, 0f, 0f, (maxW - padX * 2f).coerceAtLeast(180f))
+        val frameW = (box.w + padX * 2f).coerceAtMost(width - 32f)
+        val frameH = box.h + padY * 2f
+        val left = (c[0] - frameW / 2f).coerceIn(16f, (width - frameW - 16f).coerceAtLeast(16f))
+        val top = (c[1] - frameH / 2f).coerceAtLeast(16f)
+        val right = left + frameW
+        val bottom = top + frameH
+        val accent = kind.accentArgb
+        val borderColor = (accent and 0x00FFFFFF) or 0x88000000.toInt()
+        val strokes = listOf(
+            // Bold left accent bar (Notion callout style)
+            Stamps.stroke(floatArrayOf(left, top, left, bottom), accent, 5.5f),
+            // Subtle frame around the block
+            Stamps.stroke(floatArrayOf(left, top, right, top, right, bottom, left, bottom), borderColor, 1.4f),
+        )
+        selectTool(Tool.LASSO)
+        v.insert(page, strokes = strokes, images = listOf(box.moved(x = left + padX, y = top + padY)))
+    }
 
     /** Typed text in the middle of the page in view, in the pen's colour. */
     fun insertText(text: String) {
@@ -3255,6 +3347,11 @@ class EditorController(
         selectionLineWidth = if (count > 0) view?.selectionLineWidth() else null
         selectedText = if (count == 1) view?.selectedTextBox()?.text?.text else null
         selectedPicture = if (count == 1) view?.selectedPicture() else null
+        selectionViewBox = if (count > 0) view?.selectionViewRect() else null
+    }
+
+    override fun onSelectionBoundsChanged(rect: android.graphics.RectF?) {
+        selectionViewBox = if (selectionCount > 0) rect else null
     }
 
     /** Size of a letter of a formula picture put on the page, and the least height of one (page units). */

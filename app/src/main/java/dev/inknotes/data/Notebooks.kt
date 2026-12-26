@@ -163,6 +163,8 @@ data class Notebook(
     val coverArt: Int? = null,
     /** Kind of plastic cover in the notebook style (0 until [PLASTIC_KINDS]); null = picked from the id. */
     val plasticKind: Int? = null,
+    /** Mnemonic emoji badge shown on the cover and in the editor header; null = none. */
+    val coverEmoji: String? = null,
     /** Table of contents, in the order of the pages. */
     val toc: List<Bookmark> = emptyList(),
     val links: List<PageLink> = emptyList(),
@@ -207,10 +209,10 @@ data class Notebook(
 
     fun coverColor(): Int = cover ?: DEFAULT_COVERS[(id.hashCode() and 0x7fffffff) % DEFAULT_COVERS.size]
 
-    /** This notebook with what the library sets taken from [lib]: title, cover, folder, favourite. */
+    /** This notebook with what the library sets taken from [lib]: title, cover, emoji, folder, favourite. */
     fun withLibraryOf(lib: Notebook): Notebook =
-        if (title == lib.title && cover == lib.cover && coverArt == lib.coverArt && plasticKind == lib.plasticKind && folder == lib.folder && favorite == lib.favorite) this
-        else copy(title = lib.title, cover = lib.cover, coverArt = lib.coverArt, plasticKind = lib.plasticKind, folder = lib.folder, favorite = lib.favorite)
+        if (title == lib.title && cover == lib.cover && coverArt == lib.coverArt && plasticKind == lib.plasticKind && coverEmoji == lib.coverEmoji && folder == lib.folder && favorite == lib.favorite) this
+        else copy(title = lib.title, cover = lib.cover, coverArt = lib.coverArt, plasticKind = lib.plasticKind, coverEmoji = lib.coverEmoji, folder = lib.folder, favorite = lib.favorite)
 
     companion object {
         val MAIN_LAYER: String get() = tr("Основной", "Main")
@@ -445,13 +447,15 @@ class NotebookRepository(filesDir: File) {
         coverArt: Int? = null,
         background: PageBackground? = null,
         pageSize: PageSize = PageSize.DEFAULT,
+        coverEmoji: String? = null,
     ): Notebook {
         val now = System.currentTimeMillis()
         val bg = background ?: PageBackground(paper)
         val first = newId()
         // New pages take the size of the page before them, so the first one sets it for all.
         val sizes = if (pageSize == PageSize.DEFAULT) emptyMap() else mapOf(first to pageSize)
-        val nb = Notebook(newId(), title, bg, bg, now, now, listOf(first), cover = cover, folder = folder, coverArt = coverArt?.takeIf { it in 0 until COVER_ARTS }, pageSizes = sizes)
+        val emoji = coverEmoji?.trim()?.take(12)?.ifEmpty { null }
+        val nb = Notebook(newId(), title, bg, bg, now, now, listOf(first), cover = cover, folder = folder, coverArt = coverArt?.takeIf { it in 0 until COVER_ARTS }, coverEmoji = emoji, pageSizes = sizes)
         writeMeta(nb)
         return nb
     }
@@ -550,6 +554,9 @@ class NotebookRepository(filesDir: File) {
 
     fun setPlasticKind(nb: Notebook, kind: Int?): Notebook =
         libraryEdit(nb) { it.copy(plasticKind = kind?.takeIf { k -> k in 0 until PLASTIC_KINDS }, updatedAt = System.currentTimeMillis()) }
+
+    fun setCoverEmoji(nb: Notebook, emoji: String?): Notebook =
+        libraryEdit(nb) { it.copy(coverEmoji = emoji?.trim()?.take(12)?.ifEmpty { null }, updatedAt = System.currentTimeMillis()) }
 
     /**
      * Title, cover, folder and favourite are the library's: what it set last wins over an
@@ -2207,6 +2214,7 @@ class NotebookRepository(filesDir: File) {
             favorite = json.optBoolean("favorite"),
             coverArt = json.optInt("coverArt", -1).takeIf { it in 0 until COVER_ARTS },
             plasticKind = json.optInt("plasticKind", -1).takeIf { it in 0 until PLASTIC_KINDS },
+            coverEmoji = json.optString("coverEmoji").trim().take(12).ifEmpty { null },
             toc = json.optJSONArray("toc")?.let { readToc(it, pageIds.toSet()) }.orEmpty(),
             links = json.optJSONArray("links")?.let { readLinks(it, pageIds.toSet()) }.orEmpty(),
             layers = json.optJSONArray("layers")?.let { a ->
@@ -2360,6 +2368,7 @@ class NotebookRepository(filesDir: File) {
         if (nb.favorite) json.put("favorite", true)
         nb.coverArt?.let { json.put("coverArt", it) }
         nb.plasticKind?.let { json.put("plasticKind", it) }
+        nb.coverEmoji?.let { json.put("coverEmoji", it) }
         if (nb.recordings.isNotEmpty()) {
             json.put("recordings", JSONArray(nb.recordings.map { JSONObject().put("file", it.file).put("at", it.startedAt).put("ms", it.durationMs) }))
             val marks = nb.audioMarks.filter { it.pageId in nb.pageIds }

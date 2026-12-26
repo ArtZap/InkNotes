@@ -164,6 +164,11 @@ fun EditorScreen(
     var showPages by remember { mutableStateOf(false) }
     var showHatch by remember { mutableStateOf(false) }
     var showTable by remember { mutableStateOf(false) }
+    var semanticBlockKind by remember { mutableStateOf<EditorController.SemanticBlockKind?>(null) }
+    var leftPopover by remember { mutableStateOf(false) }
+    var rightColorPopover by remember { mutableStateOf(false) }
+    var rightInsertPopover by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { controller.syncLayoutPrefs() }
     var showStamps by remember { mutableStateOf(false) }
     var showSearch by remember { mutableStateOf(false) }
     var showSelectionSize by remember { mutableStateOf(false) }
@@ -333,36 +338,52 @@ fun EditorScreen(
             TabStrip(controller, tabs, onTab, onCloseTab, onAdd = onAddTab ?: onClose, drag = tabDrag, right = rightPane, onCloseAll = onCloseAllTabs)
         }
         val layout = controller.toolbar
-        TopRow(
-            c = controller,
-            top = layout.top.mapNotNull(actions::get),
-            menu = layout.menu.mapNotNull(actions::get),
-            hiddenCount = layout.hidden.size,
-            placing = placing,
-            onClose = onClose,
-            onAllFunctions = { showAllFunctions = true },
-            onTimer = { showTimer = true },
-            compact = compact,
-        )
-        SoundBar(controller)
-        PdfPickBar(controller)
-        // Hidden tools come back by themselves for a selection: its options are needed then.
-        // They fold up towards the top bar (where the button that brings them back is) and
-        // unfold from there, so it is seen where they went.
-        AnimatedVisibility(
-            !compact || !controller.toolsHidden || controller.selectionCount > 0,
-            enter = expandVertically(tween(TOOLS_FOLD_MS), expandFrom = Alignment.Top) + fadeIn(tween(TOOLS_FOLD_MS)),
-            exit = shrinkVertically(tween(TOOLS_FOLD_MS), shrinkTowards = Alignment.Top) + fadeOut(tween(TOOLS_FOLD_MS)),
-        ) {
-            ToolRow(
-                controller,
-                tools = layout.tools.mapNotNull(actions::get),
+        val useSideBars = controller.sideBars && !compact
+        if (useSideBars) {
+            MinimalTopBar(
+                c = controller,
+                allActions = actions,
+                menu = layout.menu.mapNotNull(actions::get),
+                hiddenCount = layout.hidden.size,
                 placing = placing,
-                onPickColor = { showPicker = true },
-                onHatchSettings = { showHatch = true },
-                onSelectionSize = { showSelectionSize = true },
+                onClose = onClose,
+                onAllFunctions = { showAllFunctions = true },
+                onTimer = { showTimer = true },
+            )
+            SoundBar(controller)
+            PdfPickBar(controller)
+        } else {
+            TopRow(
+                c = controller,
+                top = layout.top.mapNotNull(actions::get),
+                menu = layout.menu.mapNotNull(actions::get),
+                hiddenCount = layout.hidden.size,
+                placing = placing,
+                onClose = onClose,
+                onAllFunctions = { showAllFunctions = true },
+                onTimer = { showTimer = true },
                 compact = compact,
             )
+            SoundBar(controller)
+            PdfPickBar(controller)
+            // Hidden tools come back by themselves for a selection: its options are needed then.
+            // They fold up towards the top bar (where the button that brings them back is) and
+            // unfold from there, so it is seen where they went.
+            AnimatedVisibility(
+                !compact || !controller.toolsHidden || controller.selectionCount > 0,
+                enter = expandVertically(tween(TOOLS_FOLD_MS), expandFrom = Alignment.Top) + fadeIn(tween(TOOLS_FOLD_MS)),
+                exit = shrinkVertically(tween(TOOLS_FOLD_MS), shrinkTowards = Alignment.Top) + fadeOut(tween(TOOLS_FOLD_MS)),
+            ) {
+                ToolRow(
+                    controller,
+                    tools = layout.tools.mapNotNull(actions::get),
+                    placing = placing,
+                    onPickColor = { showPicker = true },
+                    onHatchSettings = { showHatch = true },
+                    onSelectionSize = { showSelectionSize = true },
+                    compact = compact,
+                )
+            }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
         Row(Modifier.fillMaxSize()) {
@@ -399,9 +420,62 @@ fun EditorScreen(
                     modifier = Modifier.fillMaxSize().graphicsLayer(),
                 )
                 // A formula just written may be misread: asked about, without stopping the writing.
-                controller.checkOffer?.let { CheckOffer(controller, it, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp)) }
-                controller.scaling?.let { ScaleBar(controller, it, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = 24.dp)) }
+                controller.checkOffer?.let { CheckOffer(controller, it, Modifier.align(Alignment.BottomCenter).padding(bottom = if (useSideBars) 44.dp else 24.dp)) }
+                controller.scaling?.let { ScaleBar(controller, it, Modifier.align(Alignment.BottomCenter).padding(start = 12.dp, end = 12.dp, bottom = if (useSideBars) 44.dp else 24.dp)) }
                 controller.graphWin?.let { GraphWindow(controller, it) }
+                if (useSideBars) {
+                    LeftToolRail(
+                        c = controller,
+                        tools = layout.tools.mapNotNull(actions::get),
+                        textAction = actions["text"],
+                        placing = placing,
+                        popoverOpen = leftPopover,
+                        onTogglePopover = {
+                            leftPopover = it
+                            if (it) {
+                                rightColorPopover = false
+                                rightInsertPopover = false
+                            }
+                        },
+                        onHatchSettings = { showHatch = true },
+                        modifier = Modifier.align(Alignment.CenterStart).padding(start = 10.dp),
+                    )
+                    RightActionRail(
+                        c = controller,
+                        allActions = actions,
+                        placing = placing,
+                        colorOpen = rightColorPopover,
+                        insertOpen = rightInsertPopover,
+                        onToggleColor = {
+                            rightColorPopover = it
+                            if (it) leftPopover = false
+                        },
+                        onToggleInsert = {
+                            rightInsertPopover = it
+                            if (it) leftPopover = false
+                        },
+                        onPickColor = { showPicker = true },
+                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp),
+                    )
+                    BottomPageBadge(controller, Modifier.align(Alignment.BottomCenter).padding(bottom = 10.dp))
+                    FloatingSelectionBar(
+                        c = controller,
+                        onPickColor = { showPicker = true },
+                        onHatchSettings = { showHatch = true },
+                        onSelectionSize = { showSelectionSize = true },
+                    )
+                }
+                if (controller.inlineBlocks && controller.selectionCount == 0) {
+                    InlineBlockFab(
+                        onPickSemantic = { semanticBlockKind = it },
+                        onInsertTable = { showTable = true },
+                        onInsertPicture = { imagePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) },
+                        onInsertTypedText = { textNew = true },
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .padding(start = if (useSideBars) 70.dp else 16.dp, bottom = 16.dp),
+                    )
+                }
             }
             if (showSearch) {
                 VerticalDivider(color = MaterialTheme.colorScheme.outlineVariant)
@@ -416,7 +490,27 @@ fun EditorScreen(
     controller.fixing?.let { FixDialog(controller, it, onDismiss = { controller.fixing = null }) }
     controller.studyCards?.let { CardsDialog(controller, it, onDismiss = { controller.closeCards() }) }
     if (showToc) TocDialog(controller, onDismiss = { showToc = false })
-    if (showCustomize) CustomizeBarsDialog(controller.toolbar, onChange = controller::changeToolbar, onDismiss = { showCustomize = false })
+    if (showCustomize) {
+        CustomizeBarsDialog(
+            initial = controller.toolbar,
+            onChange = controller::changeToolbar,
+            onDismiss = { showCustomize = false },
+            sideBars = controller.sideBars,
+            onSideBars = controller::toggleSideBars,
+            inlineBlocks = controller.inlineBlocks,
+            onInlineBlocks = controller::toggleInlineBlocks,
+        )
+    }
+    semanticBlockKind?.let { kind ->
+        SemanticBlockDialog(
+            kind = kind,
+            onDismiss = { semanticBlockKind = null },
+            onInsert = { body ->
+                semanticBlockKind = null
+                controller.insertSemanticBlock(kind, body)
+            },
+        )
+    }
     if (showAllFunctions) {
         AllFunctionsDialog(
             controller.toolbar.hidden.flatMap { id -> if (id == "page-nav") pageNavMenu(controller) else listOfNotNull(actions[id]) },
@@ -758,7 +852,7 @@ private fun TopRow(
             // under the title opens and closes smoothly, and one message fades into the next.
             Column(Modifier.weight(1f).animateContentSize(Motion.fast())) {
                 Text(
-                    c.notebook.title,
+                    c.notebook.coverEmoji?.let { "$it ${c.notebook.title}" } ?: c.notebook.title,
                     fontWeight = FontWeight.SemiBold,
                     fontSize = if (compact) 16.sp else 18.sp,
                     maxLines = 1,
@@ -1700,7 +1794,7 @@ private fun SelectionMoreButton(c: EditorController) {
 
 /** What the eraser takes: everything, or only the pen, the marker or hatching. */
 @Composable
-private fun EraserTargetButton(c: EditorController) {
+internal fun EraserTargetButton(c: EditorController) {
     Box {
         var open by remember { mutableStateOf(false) }
         TextButton(onClick = { open = true }) { Text(tr("Стирает: ${c.eraserTarget.title.lowercase().removePrefix("только ")} ▾", "Erases: ${c.eraserTarget.title.lowercase().removeSuffix(" only")} ▾")) }
@@ -1852,7 +1946,7 @@ private fun InkOptions(c: EditorController, onPickColor: () -> Unit, tool: Tool 
  * Pen sizes are page units, so the dot is drawn at roughly the size the line will have.
  */
 @Composable
-private fun SizeSlider(c: EditorController, tool: Tool = c.tool) {
+internal fun SizeSlider(c: EditorController, tool: Tool = c.tool) {
     val (range, value) = when (tool) {
         Tool.HIGHLIGHTER -> EditorController.HIGHLIGHTER_RANGE to c.highlighterSize
         Tool.FOUNTAIN -> EditorController.FOUNTAIN_RANGE to c.fountainSize
@@ -1932,11 +2026,11 @@ private fun ColorChoices(c: EditorController, selected: Int?, onPickColor: () ->
     IconAction(InkIcons.Eyedropper, tr("Пипетка: взять цвет со страницы или фото", "Eyedropper: take a colour from the page or a photo"), { c.toggleColorPick() }, selected = c.pickingColor)
 }
 
-private fun sameRgb(a: Int, b: Int) = (a and 0xFFFFFF) == (b and 0xFFFFFF)
+internal fun sameRgb(a: Int, b: Int) = (a and 0xFFFFFF) == (b and 0xFFFFFF)
 
 
 @Composable
-private fun Swatch(color: Color, selected: Boolean, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
+internal fun Swatch(color: Color, selected: Boolean, onLongClick: (() -> Unit)? = null, onClick: () -> Unit) {
     Box(
         Modifier
             .size(32.dp)
@@ -1953,7 +2047,7 @@ private fun Swatch(color: Color, selected: Boolean, onLongClick: (() -> Unit)? =
 
 /** Rainbow circle that opens the spectrum/palette picker. */
 @Composable
-private fun PickerSwatch(onClick: () -> Unit) {
+internal fun PickerSwatch(onClick: () -> Unit) {
     val rainbow = remember { (0..6).map { Color.hsv(it * 60f % 360f, 0.85f, 1f) } }
     Box(
         Modifier
