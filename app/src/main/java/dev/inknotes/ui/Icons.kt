@@ -187,12 +187,13 @@ object InkIcons {
     /** Neon pen: the ballpoint with rays of light at its tip. */
     val Neon by lazy { tool("neon", "$BODY H9zM9,12.5L12,19.5L15,12.5", accent = "M6.4,17.6L4.6,17.1M17.6,17.6L19.4,17.1M8,21.2L6.8,22.4M16,21.2L17.2,22.4") }
 
-    /** Laser pointer: a slim pointer with its button, the beam and a flash where it lands. */
+    /** Laser pointer: slim barrel with a bright laser dot and rays where it lands. */
     val Laser by lazy {
         icon(
             "laser",
-            "M15.5,3.5l5,5l-8.5,8.5l-5,-5zM14.5,7.5l2,2",
-            accent = "M7,17L3.5,20.5M2,17.5h2.2M6.5,22v-2.2M2.6,21.4l1.4,-1.4",
+            "M16.5,3.5l4,4l-8.5,8.5l-4,-4zM14.5,6.5l3,3",
+            fill = "M5.5,16.8a1.7,1.7 0,1 0,0 3.4a1.7,1.7 0,1 0,0 -3.4z",
+            accent = "M9.5,14.5l-2.3,2.3M2.5,18.5h1.2M5.5,21.5v-1.2M3.2,20.8l0.9,-0.9",
         )
     }
 
@@ -209,8 +210,14 @@ object InkIcons {
     /** Highlighter: collar and a slanted chisel tip. */
     val Highlighter by lazy { tool("highlighter", "$BODY H9zM9,12.5L10.2,16H13.8L15,12.5", accent = "M10.2,16V21.6L13.8,19.6V16") }
 
-    /** Eraser: the same body, blunt, with a band. */
-    val Eraser by lazy { tool("eraser", "M9,12.5V3.5a2,2 0,0 1,2 -2h2a2,2 0,0 1,2 2V20.5a2,2 0,0 1,-2 2h-2a2,2 0,0 1,-2 -2z", accent = "M9,14.5h6") }
+    /** Eraser: slanted rubber block with a dividing band and a short erase baseline. */
+    val Eraser by lazy {
+        icon(
+            "eraser",
+            "M4.5,15.5l8.5,-8.5a1.8,1.8 0,0 1,2.5 0l4,4a1.8,1.8 0,0 1,0 2.5l-6,6H7.5l-3,-3a1.4,1.4 0,0 1,0 -1zM9,11l5,5",
+            accent = "M7.5,19.5h12",
+        )
+    }
 
     /** Lasso: a loop with a trailing rope. */
     val Lasso by lazy { icon("lasso", "M12,4c-4.7,0 -8.5,2.5 -8.5,5.5s3.8,5.5 8.5,5.5s8.5,-2.5 8.5,-5.5S16.7,4 12,4z", accent = "M6.8,14c-1,1.8 -0.3,3.6 1.6,3.6c1.6,0 1.8,1.8 0.4,2.9") }
@@ -250,9 +257,17 @@ object InkIcons {
     val Mic by lazy { icon("mic", "M9,5.5a3,3 0,0 1,6 0v5.5a3,3 0,0 1,-6 0z", accent = "M5.5,11a6.5,6.5 0,0 0,13 0M12,17.5v3.5M9,21h6") }
     val Recordings by lazy { icon("recordings", "M4,10v4M7.5,7v10M11,4v16M14.5,8v8M18,10.5v3", accent = "M20.5,9v6") }
     val Paper by lazy { icon("paper", "M5,3h14v18h-14z", accent = "M5,8h14M5,13h14M5,18h14") }
-    val PageShift by lazy { icon("page-shift", "M9,3h11v18h-11z", accent = "M2.5,12h4.5M4.5,10l-2,2l2,2") }
+    /** Page margin / horizontal shift: sheet with a left-right shift arrow inside. */
+    val PageShift by lazy { icon("page-shift", "M6,3h12v18h-12z", accent = "M9,12h6M11,10l-2,2l2,2M13,10l2,2l-2,2") }
     val Fraction by lazy { icon("fraction", "M5,12h14", accent = "M10.5,5.5L12,4v5M9.5,16a2.5,2.5 0,1 1,5 0c0,1.5 -5,4 -5,4h5") }
-    val Units by lazy { icon("units", "M3,14h18v6h-18zM6.5,14v2.5M10,14v3.5M13.5,14v2.5M17,14v3.5", accent = "M6,10.5V6.5M6,8a2,2 0,0 1,4 0v2.5M10,8a2,2 0,0 1,4 0v2.5M15.5,10.5l3,-6") }
+    /** Units of measurement: classic balance scales (universal symbol of weights and measures). */
+    val Units by lazy {
+        icon(
+            "units",
+            "M12,4v15M8,19h8M5,7.5h14",
+            accent = "M5,7.5l-2,5.5h4zM3,13a2,2 0,0 0,4 0M19,7.5l-2,5.5h4zM17,13a2,2 0,0 0,4 0",
+        )
+    }
     val Save by lazy { icon("save", "M5,4h11l3,3v13h-14zM8,4v5h7V4M8,20v-6h8v6") }
     val Pdf by lazy { icon("pdf", "M6,3h8l4,4v14h-12zM14,3v4h4", accent = "M12,10v7M9,14l3,3l3,-3") }
     val PenButton by lazy { tool("pen-button", "$BODY H9zM9,12.5L12,21.8L15,12.5", accent = "M15,4v5.5M16.5,5v3.5") }
@@ -268,14 +283,29 @@ object InkIcons {
         )
     }
     val PdfShare by lazy { icon("pdf-share", "M6,3h8l4,4v5M14,3v4h4M6,3v18h6", accent = "M14,18h7M18,15l3,3l-3,3") }
-    val Export by lazy { icon("export", "M6,3h8l4,4v14h-12zM14,3v4h4", accent = "M9,12h6M9,15h6M9,18h4") }
+    /** Export (PDF, PNG): document with an arrow going out up-right. */
+    val Export by lazy { icon("export", "M13,4H6a1,1 0,0 0,-1 1v14a1,1 0,0 0,1 1h12a1,1 0,0 0,1 -1v-6", accent = "M12,12l7.5,-7.5M14.5,4.5h5v5") }
     val Print by lazy { icon("print", "M7,9V3h10v6M5,9h14a2,2 0,0 1,2,2v6h-4M7,17h-4v-6a2,2 0,0 1,2,-2M7,14h10v7h-10z") }
     val Scan by lazy { icon("scan", "M4,8V4h4M16,4h4v4M20,16v4h-4M8,20h-4v-4", accent = "M8,8h8v8h-8zM10,11h4M10,13.5h3") }
     val PhotoEdit by lazy { icon("photo-edit", "M7,3v14h14M3,7h14v14", accent = "M10,14l2.5,-3l2,2.5l1.5,-1.5l1,2") }
-    val Pressure by lazy { icon("pressure", "M9,3h6l-1,8h-4zM10,11l2,5l2,-5", accent = "M4,20h16") }
+    /** Pen pressure: stylus tip drawing a line that tapers from thin to thick. */
+    val Pressure by lazy {
+        icon(
+            "pressure",
+            "M15.5,3.5l3.5,3.5l-7.5,7.5l-4,1l1,-4z",
+            fill = "M3,19.5c4,-0.3 8,-1.2 14,-2.5c1.5,-0.3 2.5,0.4 2.5,1.5s-1,1.8 -2.5,1.8c-6,0 -10,-0.3 -14,-0.8z",
+        )
+    }
     /** Typeset formula: classic mathematical sigma. */
     val Formula by lazy { icon("formula", "M18,5.5H6.5L13,12L6.5,18.5H18", accent = "M18,5.5v2M18,16.5v2") }
-    val Protractor by lazy { icon("protractor", "M3,17a9,9 0,0 1,18 0zM3,17v2h18v-2", accent = "M12,17l5,-6M7,14.5l0.8,0.8M12,10v1M16.2,12.5l-0.8,0.6") }
+    /** Protractor: hollow semicircle with inner cutout and degree ticks (distinct from a speedometer). */
+    val Protractor by lazy {
+        icon(
+            "protractor",
+            "M2.5,18a9.5,9.5 0,0 1,19 0zM7.5,18a4.5,4.5 0,0 1,9 0",
+            accent = "M12,8.5v2.2M6.2,11.2l1.4,1.4M17.8,11.2l-1.4,1.4M4,15l1.8,0.6M20,15l-1.8,0.6",
+        )
+    }
     val Compass by lazy { icon("compass", "M12,3v3M12,6l-5,14M12,6l5,14M8.5,15h7", accent = "M12,4.5a1.5,1.5 0,1 0,0.01 0") }
     val Timer by lazy { icon("timer", "M12,6a7.5,7.5 0,1 0,0.01 0zM10,2.5h4M12,2.5v3.5", accent = "M12,13.5V9.5M12,13.5l3,2") }
     val Cloud by lazy { icon("cloud", "M7,18h10a4,4 0,0 0,0.5 -7.97A6,6 0,0 0,6.1 10.6A3.75,3.75 0,0 0,7 18z", accent = "M12,16v-5M9.8,13l2.2,-2.2l2.2,2.2") }
@@ -291,7 +321,8 @@ object InkIcons {
     val PdfText by lazy { icon("pdf-text", "M6,3h8l4,4v14H6zM14,3v4h4", accent = "M8.5,11h7M8.5,14h7M8.5,17h4") }
     val PdfPage by lazy { icon("pdf-page", "M7,6h8l3,3v12H7zM15,6v3h3", accent = "M3,10a6,6 0,0 1,6 -7M9,3l-1.5,-0.5M9,3l-0.6,1.4") }
     val PdfDark by lazy { icon("pdf-dark", "M6,3h8l4,4v14H6zM14,3v4h4", fill = "M12.5,10.5a3.5,3.5 0,1 0,3 5.2a2.8,2.8 0,0 1,-3 -5.2z") }
-    val PageNav by lazy { icon("page-nav", "M9,6L4,12l5,6M15,6l5,6l-5,6") }
+    /** Turn pages: a small page between left and right chevrons (not code brackets <>). */
+    val PageNav by lazy { icon("page-nav", "M9,5h6v14h-6z", accent = "M6.5,8.5L3,12l3.5,3.5M17.5,8.5L21,12l-3.5,3.5") }
     val Add by lazy { icon("add", "M12,5v14M5,12h14") }
     val Minus by lazy { icon("minus", "M5,12h14") }
     val Light by lazy {
