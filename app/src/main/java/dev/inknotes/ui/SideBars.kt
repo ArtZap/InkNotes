@@ -221,8 +221,12 @@ internal fun LeftToolRail(
             enter = fadeIn() + scaleIn(initialScale = 0.92f),
             exit = fadeOut() + scaleOut(targetScale = 0.92f),
         ) {
-            Spacer(Modifier.width(10.dp))
-            ToolOptionsPopover(c, onHatchSettings = onHatchSettings, onDismiss = { onTogglePopover(false) })
+            ToolOptionsPopover(
+                c,
+                onHatchSettings = onHatchSettings,
+                onDismiss = { onTogglePopover(false) },
+                modifier = Modifier.padding(start = 10.dp),
+            )
         }
     }
 }
@@ -282,6 +286,7 @@ private fun ToolOptionsPopover(
     c: EditorController,
     onHatchSettings: () -> Unit,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
@@ -289,7 +294,7 @@ private fun ToolOptionsPopover(
         tonalElevation = 6.dp,
         shadowElevation = 8.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.widthIn(min = 220.dp, max = 280.dp),
+        modifier = modifier.widthIn(min = 220.dp, max = 280.dp),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -423,8 +428,8 @@ internal fun RightActionRail(
                 selected = activeColor,
                 onPickColor = { onToggleColor(false); onPickColor() },
                 onDismiss = { onToggleColor(false) },
+                modifier = Modifier.padding(end = 10.dp),
             )
-            Spacer(Modifier.width(10.dp))
         }
         AnimatedVisibility(
             visible = insertOpen,
@@ -434,8 +439,8 @@ internal fun RightActionRail(
             QuickInsertPopover(
                 allActions = allActions,
                 onDismiss = { onToggleInsert(false) },
+                modifier = Modifier.padding(end = 10.dp),
             )
-            Spacer(Modifier.width(10.dp))
         }
         Surface(
             shape = RoundedCornerShape(24.dp),
@@ -531,6 +536,7 @@ private fun ColorPopover(
     selected: Int,
     onPickColor: () -> Unit,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val highlighter = c.tool == Tool.HIGHLIGHTER && c.selectionCount == 0
     val custom = c.customChoices()
@@ -540,7 +546,7 @@ private fun ColorPopover(
         tonalElevation = 6.dp,
         shadowElevation = 8.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.widthIn(min = 210.dp, max = 260.dp),
+        modifier = modifier.widthIn(min = 210.dp, max = 260.dp),
     ) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -587,6 +593,7 @@ private fun ColorPopover(
 private fun QuickInsertPopover(
     allActions: Map<String, BarAction>,
     onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val ids = listOf(
         "picture", "table", "stamps", "text",
@@ -600,7 +607,7 @@ private fun QuickInsertPopover(
         tonalElevation = 6.dp,
         shadowElevation = 8.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        modifier = Modifier.widthIn(min = 210.dp, max = 260.dp).heightIn(max = 420.dp),
+        modifier = modifier.widthIn(min = 210.dp, max = 260.dp).heightIn(max = 420.dp),
     ) {
         Column(Modifier.padding(vertical = 8.dp).verticalScroll(rememberScrollState())) {
             Text(
@@ -674,12 +681,13 @@ internal fun FloatingSelectionBar(
         val maxH = with(density) { maxHeight.toPx() }
         val barH = with(density) { 54.dp.toPx() }
         val margin = with(density) { 64.dp.toPx() }
-        val gap = with(density) { 14.dp.toPx() }
+        val gapAbove = with(density) { 36.dp.toPx() }
+        val gapBelow = with(density) { 14.dp.toPx() }
 
-        // Place above the selection if room allows, else below, else centered near top.
+        // Place above the selection (clearing the rotation handle) if room allows, else below.
         val targetY = if (rect != null) {
-            if (rect.top - barH - gap > 12f) rect.top - barH - gap
-            else (rect.bottom + gap).coerceAtMost(maxH - barH - 24f)
+            if (rect.top - barH - gapAbove > 12f) rect.top - barH - gapAbove
+            else (rect.bottom + gapBelow).coerceAtMost(maxH - barH - 24f)
         } else {
             with(density) { 12.dp.toPx() }
         }
